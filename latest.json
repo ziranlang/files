@@ -1,0 +1,135 @@
+{
+  "bundle": {
+    "file": "bundle.tar",
+    "sha256": "5048c0d95063bed05be84aad046ae76df1a5ec532af44e42ea42103e61415c6b"
+  },
+  "commit": "b82fcc516e6dd57e046bd3fd76cb3486b03fde25",
+  "dependencies": {
+    "ziran/host": {
+      "commit": "7d9cd1f37d4a03917ab46020bd0653f01ced53ca",
+      "source": "sibling:host"
+    },
+    "ziran/json": {
+      "commit": "994e8342f483ac3f313eaa4a70afc0a5cf4a9c17",
+      "source": "sibling:json"
+    },
+    "ziran/text": {
+      "commit": "4d814fcd8f345ebd25f79f3fe3cd68f0f2e39326",
+      "source": "sibling:text"
+    }
+  },
+  "dirty": false,
+  "entries": {
+    "text": {
+      "api": {
+        "entry": -1,
+        "functions": 22,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "mergeObject",
+                "type": "(arg0: { [key: string]: unknown; }, arg1: { [key: string]: unknown; }) => { [key: string]: unknown; }"
+              },
+              {
+                "name": "copyObject",
+                "type": "(arg0: { [key: string]: unknown; }) => { [key: string]: unknown; }"
+              },
+              {
+                "name": "isObject",
+                "type": "(arg0: unknown) => boolean"
+              }
+            ],
+            "id": "../json/json.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "validBytes",
+                "type": "(arg0: Array<number>) => boolean"
+              }
+            ],
+            "id": "../bytes/array.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "concat",
+                "type": "(arg0: Array<string>) => string"
+              }
+            ],
+            "id": "../text/concat.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "decodeUtf8",
+                "type": "(arg0: Array<number>) => string | void"
+              },
+              {
+                "name": "encodeUtf8",
+                "type": "(arg0: string) => Array<number>"
+              },
+              {
+                "name": "byteLength",
+                "type": "(arg0: string) => number"
+              }
+            ],
+            "id": "../text/utf8.ts"
+          },
+          {
+            "exports": [
+              {
+                "name": "cancel",
+                "type": "(arg0: number) => { \"id\": number; \"state\": \"started\"; } | { \"state\": \"pending\"; } | { \"text\": string; \"name\": string; \"state\": \"done\"; } | { \"state\": \"cancelled\"; } | { \"error\": string; \"state\": \"error\"; }"
+              },
+              {
+                "name": "poll",
+                "type": "(arg0: number) => { \"id\": number; \"state\": \"started\"; } | { \"state\": \"pending\"; } | { \"text\": string; \"name\": string; \"state\": \"done\"; } | { \"state\": \"cancelled\"; } | { \"error\": string; \"state\": \"error\"; }"
+              },
+              {
+                "name": "saveText",
+                "type": "(arg0: { \"types\": Array<string>; \"cancel\": string; \"confirm\": string; \"title\": string; }, arg1: string, arg2: string) => { \"id\": number; \"state\": \"started\"; } | { \"state\": \"pending\"; } | { \"text\": string; \"name\": string; \"state\": \"done\"; } | { \"state\": \"cancelled\"; } | { \"error\": string; \"state\": \"error\"; }"
+              },
+              {
+                "name": "openText",
+                "type": "(arg0: { \"types\": Array<string>; \"cancel\": string; \"confirm\": string; \"title\": string; }, arg1?: number | void) => { \"id\": number; \"state\": \"started\"; } | { \"state\": \"pending\"; } | { \"text\": string; \"name\": string; \"state\": \"done\"; } | { \"state\": \"cancelled\"; } | { \"error\": string; \"state\": \"error\"; }"
+              }
+            ],
+            "id": "text.ts"
+          }
+        ],
+        "services": [
+          "files"
+        ],
+        "view": -1
+      },
+      "file": "text.zx",
+      "interface": "text.zx.d.ts",
+      "interface_sha256": "dff5a819fc47f45559884f66d9bca5c5ce42f34ea983d2366f3d0a90d119ff57",
+      "kind": "library",
+      "sha256": "d53fe58e7b4449b736f8b08c3bf8aba3d17960011ef5e0df843747e7be197237",
+      "source": "text.ts"
+    }
+  },
+  "format": 1,
+  "hosts": {
+    "files": {
+      "Files.java": "a7b8d87bd2436d392c7591c2f182ca219ce1875b2a2cd7d535dde9dbac513dcc",
+      "android.c": "dd4cfaef19878d41f9faa97795eead7234796c911233162a508b96382d14c017",
+      "gtk.c": "e54a81fb1964c2be72ae8776bce5f54dade5a43f20437409a8e7a0fc6cb1ed66",
+      "protocol.c": "81de3fb53f78bb898157666e14565ad43a01a4a10cd4fed60bfee83f411bff85",
+      "protocol.h": "0a3ac416b216b237bc5ca165876f3e9fe20e879acf6c22221e6cebee0a7fb05c",
+      "service.json": "b8bdb1d2b52288c27c6aa408e5f75b1c2959fc5ccd9862a03b48eefc2772251a",
+      "web.ts": "42ce6cf554a53ef44cdd3d6355e22e9ede4d40255e8c920886f45cc245f80cfa"
+    },
+    "service": "service.json"
+  },
+  "name": "ziran/files",
+  "toolchain": {
+    "commit": "729d38c37d32d2508a46aa01551d04629ce0c31f",
+    "compiler_sha256": "9e5a987985393a644c3b7581817c11b4aa3708e283c6c0fe6d95170ae169230a",
+    "repository": "ziran/tao",
+    "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
+  }
+}
