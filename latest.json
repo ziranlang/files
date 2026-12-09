@@ -3,18 +3,18 @@
     "file": "bundle.tar",
     "sha256": "fb74999e435ba959167df983f679f03ed07d075d2612854178c494c587961e37"
   },
-  "commit": "98834549c657a5042ed4f8342da802e5b0d56027",
+  "commit": "373ab28cfcf51acecadf70c865eefc44ee7852fa",
   "dependencies": {
     "ziran/host": {
-      "commit": "e3b4f6b119b68353dfb2b474831194fca9949e1b",
+      "commit": "3e9b517b8be891b3f826fff16d326dacadeadf27",
       "source": "sibling:host"
     },
     "ziran/json": {
-      "commit": "3e41139b9023bd3c032ce1c0d1ea6e1ccb2f9c6f",
+      "commit": "1c684f56d21c74a8347a205b700d3b73624f48ac",
       "source": "sibling:json"
     },
     "ziran/text": {
-      "commit": "b1f8fbe9aff8fa70c0df565beadf3834c3efc59d",
+      "commit": "699ee8292af78b2b8082451f0dcec05cf83e5349",
       "source": "sibling:text"
     }
   },
@@ -37,7 +37,7 @@
               },
               {
                 "name": "isObject",
-                "type": "(arg0: unknown) => boolean"
+                "type": "(arg0: unknown) => arg0 is { [key: string]: unknown; }"
               }
             ],
             "id": "../json/json.ts"
@@ -55,7 +55,7 @@
             "exports": [
               {
                 "name": "decodeUtf8",
-                "type": "(arg0: Array<number>) => string | void"
+                "type": "(arg0: Array<number>) => string | undefined"
               },
               {
                 "name": "encodeUtf8",
@@ -84,7 +84,7 @@
               },
               {
                 "name": "openText",
-                "type": "(arg0: { \"types\": Array<string>; \"cancel\": string; \"confirm\": string; \"title\": string; }, arg1?: number | void) => { \"id\": number; \"state\": \"started\"; } | { \"state\": \"pending\"; } | { \"text\": string; \"name\": string; \"state\": \"done\"; } | { \"state\": \"cancelled\"; } | { \"error\": string; \"state\": \"error\"; }"
+                "type": "(arg0: { \"types\": Array<string>; \"cancel\": string; \"confirm\": string; \"title\": string; }, arg1?: number | undefined) => { \"id\": number; \"state\": \"started\"; } | { \"state\": \"pending\"; } | { \"text\": string; \"name\": string; \"state\": \"done\"; } | { \"state\": \"cancelled\"; } | { \"error\": string; \"state\": \"error\"; }"
               }
             ],
             "id": "text.ts"
@@ -97,9 +97,9 @@
       },
       "file": "text.zx",
       "interface": "text.zx.d.ts",
-      "interface_sha256": "28de2c880adb80dc5b751acda98da02f0e678f296548dc1e5cc33d5100459fdc",
+      "interface_sha256": "510b6cb324d52cac9382e5a40a713d3247ad07cb6d156d00a324c5fd1cbd8e6a",
       "kind": "library",
-      "sha256": "01c91ed8ce7b6c28db2d0cad39fa2983375cc25032c9f1d21e937226753a2ac7",
+      "sha256": "5b7e1ff9387a93b0dc83b221bddc072db87b31260a494604b4b264fd31e019fa",
       "source": "text.ts"
     }
   },
@@ -118,8 +118,8 @@
   },
   "name": "ziran/files",
   "toolchain": {
-    "commit": "39b6b8b54309910287eb9a9ae21ae36cfbe7ecb0",
-    "compiler_sha256": "8807df313b44eb0c10745836a459ab4c3150498c7eb6cc76f0befff30ca21866",
+    "commit": "62c1729ab6dea8c62a016c5e832598587e6605b0",
+    "compiler_sha256": "c76d86d2ce6106757d34e4fcce530e9e6c609cd65d0e76f847e9b61453833516",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
