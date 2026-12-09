@@ -6,10 +6,11 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.CancellationSignal;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
-import com.ziran.app.ResultActivity;
+import com.ziran.app.ResultHost;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.InputStream;
@@ -18,6 +19,8 @@ import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -26,7 +29,7 @@ import org.json.JSONObject;
 public final class Files {
     private static final class Job {
         int id, request;
-        WeakReference<ResultActivity> picker;
+        WeakReference<Activity> picker;
         JSONObject query, result;
         final CancellationSignal signal = new CancellationSignal();
         volatile boolean cancelled;
@@ -192,18 +195,38 @@ public final class Files {
             job.worker.interrupt();
     }
     private static void closePicker(Job job) {
-        ResultActivity activity = job.picker.get();
+        Activity activity = job.picker.get();
         if (activity != null) {
-            activity.removeResult(job.request);
+            ((ResultHost) activity).removeResult(job.request);
             activity.finishActivity(job.request);
             job.picker.clear();
         }
     }
-    public synchronized String call(String request) {
+    /**
+     * Games run their program on their own thread; the picker and its activity
+     * belong to the main thread, which answers within two seconds.
+     */
+    public String call(String request) {
+        if (Looper.myLooper() == Looper.getMainLooper())
+            return callOnMain(request);
+        final String[] reply = {null};
+        final CountDownLatch done = new CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            reply[0] = callOnMain(request);
+            done.countDown();
+        });
+        try {
+            if (!done.await(2, TimeUnit.SECONDS))
+                return error("unavailable").toString();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return error("unavailable").toString();
+        }
+        return reply[0];
+    }
+    private synchronized String callOnMain(String request) {
         if (closed)
             return error("closed").toString();
-        if (Looper.myLooper() != Looper.getMainLooper())
-            return error("unavailable").toString();
         try {
             if (request.length() > 6300000)
                 return error("request").toString();
@@ -211,9 +234,10 @@ public final class Files {
             String op = query.getString("op");
             if (op.equals("open") || op.equals("save")) {
                 Activity attached = window.get();
-                if (!(attached instanceof ResultActivity) || attached.isFinishing())
+                if (!(attached instanceof ResultHost) || attached.isFinishing())
                     return error("unavailable").toString();
-                ResultActivity activity = (ResultActivity) attached;
+                Activity activity = attached;
+                ResultHost results = (ResultHost) attached;
                 if (current != null)
                     return error("busy").toString();
                 if (next == Integer.MAX_VALUE)
@@ -235,12 +259,12 @@ public final class Files {
                 if (op.equals("save"))
                     intent.putExtra(Intent.EXTRA_TITLE, query.getString("name"));
                 try {
-                    job.request = activity.registerResult(
+                    job.request = results.registerResult(
                         (code, data) -> selected(job, code, data));
                     current = job;
                     activity.startActivityForResult(intent, job.request);
                 } catch (Exception e) {
-                    activity.removeResult(job.request);
+                    results.removeResult(job.request);
                     current = null;
                     return error(
                         e instanceof SecurityException ? "permission" : "unavailable")
