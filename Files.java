@@ -1,6 +1,7 @@
 package com.ziran.modules;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -13,9 +14,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -23,18 +26,21 @@ import org.json.JSONObject;
 public final class Files {
     private static final class Job {
         int id, request;
+        WeakReference<ResultActivity> picker;
         JSONObject query, result;
         final CancellationSignal signal = new CancellationSignal();
         volatile boolean cancelled;
         volatile Closeable stream;
         Thread worker;
     }
-    private final ResultActivity activity;
+    private final Context context;
+    private final AtomicReference<Activity> window;
     private Job current;
     private int next;
     private boolean closed;
-    public Files(Activity owner) {
-        activity = (ResultActivity) owner;
+    public Files(Context context, AtomicReference<Activity> window) {
+        this.context = context;
+        this.window = window;
     }
     private static JSONObject state(String name) {
         JSONObject value = new JSONObject();
@@ -66,6 +72,7 @@ public final class Files {
         synchronized (this) {
             if (current != job || job.cancelled || closed)
                 return;
+            job.picker.clear();
             if (code != Activity.RESULT_OK) {
                 complete(job, state("cancelled"));
                 return;
@@ -83,7 +90,7 @@ public final class Files {
         JSONObject result;
         try {
             String name;
-            try (Cursor cursor = activity.getContentResolver().query(uri,
+            try (Cursor cursor = context.getContentResolver().query(uri,
                      new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null,
                      job.signal)) {
                 if (cursor == null || !cursor.moveToFirst())
@@ -98,7 +105,7 @@ public final class Files {
                     job.query.getString("text").getBytes(StandardCharsets.UTF_8);
                 try {
                     ParcelFileDescriptor descriptor =
-                        activity.getContentResolver().openFileDescriptor(
+                        context.getContentResolver().openFileDescriptor(
                             uri, "wt", job.signal);
                     if (descriptor == null)
                         throw new java.io.IOException("Cannot open document");
@@ -117,7 +124,7 @@ public final class Files {
             } else {
                 int limit = job.query.getInt("maxBytes");
                 ParcelFileDescriptor descriptor =
-                    activity.getContentResolver().openFileDescriptor(
+                    context.getContentResolver().openFileDescriptor(
                         uri, "r", job.signal);
                 if (descriptor == null)
                     throw new java.io.IOException("Cannot open document");
@@ -184,6 +191,14 @@ public final class Files {
         if (job.worker != null)
             job.worker.interrupt();
     }
+    private static void closePicker(Job job) {
+        ResultActivity activity = job.picker.get();
+        if (activity != null) {
+            activity.removeResult(job.request);
+            activity.finishActivity(job.request);
+            job.picker.clear();
+        }
+    }
     public synchronized String call(String request) {
         if (closed)
             return error("closed").toString();
@@ -195,6 +210,10 @@ public final class Files {
             JSONObject query = new JSONObject(request);
             String op = query.getString("op");
             if (op.equals("open") || op.equals("save")) {
+                Activity attached = window.get();
+                if (!(attached instanceof ResultActivity) || attached.isFinishing())
+                    return error("unavailable").toString();
+                ResultActivity activity = (ResultActivity) attached;
                 if (current != null)
                     return error("busy").toString();
                 if (next == Integer.MAX_VALUE)
@@ -202,6 +221,7 @@ public final class Files {
                 Job job = new Job();
                 job.id = ++next;
                 job.query = query;
+                job.picker = new WeakReference<>(activity);
                 Intent intent =
                     new Intent(op.equals("open") ? Intent.ACTION_OPEN_DOCUMENT
                                                  : Intent.ACTION_CREATE_DOCUMENT);
@@ -241,8 +261,7 @@ public final class Files {
             if (op.equals("cancel")) {
                 job.cancelled = true;
                 if (job.worker == null) {
-                    activity.removeResult(job.request);
-                    activity.finishActivity(job.request);
+                    closePicker(job);
                     current = null;
                 } else {
                     interrupt(job);
@@ -267,9 +286,8 @@ public final class Files {
             current = null;
             if (job != null) {
                 job.cancelled = true;
-                activity.removeResult(job.request);
                 if (job.worker == null)
-                    activity.finishActivity(job.request);
+                    closePicker(job);
                 interrupt(job);
             }
         }

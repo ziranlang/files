@@ -14,6 +14,6 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
 
 void zx_files_prepare(ZxRuntime *r, void *platform) {
   zx_register_service(r, "files", call,
-                      zx_java_service(platform, "com/ziran/modules/Files"),
+                      zx_java_window_service(platform, "com/ziran/modules/Files"),
                       zx_java_dispose);
 }
