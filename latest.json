@@ -1,12 +1,12 @@
 {
   "bundle": {
     "file": "bundle.tar",
-    "sha256": "5048c0d95063bed05be84aad046ae76df1a5ec532af44e42ea42103e61415c6b"
+    "sha256": "51fb6ffd42340fa0f2d820537712a8570cc4dcbbc83fa58f176b8e196031eebf"
   },
-  "commit": "fa0f462538d859502b36c398eee663f02da1df6a",
+  "commit": "cb3b5e9f06c923f8595617caeb924ca41be8967b",
   "dependencies": {
     "ziran/host": {
-      "commit": "32bea79daf8cd07fc531f5d6a7986238c261c45b",
+      "commit": "824715902e286f220c243b5d70a6bc5e2616ec50",
       "source": "sibling:host"
     },
     "ziran/json": {
@@ -106,8 +106,8 @@
   "format": 1,
   "hosts": {
     "files": {
-      "Files.java": "a7b8d87bd2436d392c7591c2f182ca219ce1875b2a2cd7d535dde9dbac513dcc",
-      "android.c": "dd4cfaef19878d41f9faa97795eead7234796c911233162a508b96382d14c017",
+      "Files.java": "c13e1f14469ace7b3b1de4971618ec4cf899ccca4fa5911c08685b799d888c22",
+      "android.c": "dc78185437fd729edf89ad6aa2b8d2d172a6d26c062d55744ded94f2cafd2d30",
       "gtk.c": "e54a81fb1964c2be72ae8776bce5f54dade5a43f20437409a8e7a0fc6cb1ed66",
       "protocol.c": "81de3fb53f78bb898157666e14565ad43a01a4a10cd4fed60bfee83f411bff85",
       "protocol.h": "0a3ac416b216b237bc5ca165876f3e9fe20e879acf6c22221e6cebee0a7fb05c",
@@ -118,8 +118,8 @@
   },
   "name": "ziran/files",
   "toolchain": {
-    "commit": "e2ac4934645fd3dd80db5238dec520d89181b27e",
-    "compiler_sha256": "cc43fbca10867df1a7fa9d298ee6bf07bfd5c7f4f2bd2864c9cab2620d6a3042",
+    "commit": "aef9041f9353835634a36c42168190ecd056345e",
+    "compiler_sha256": "cd222ddd855a3896efdc15aa8d1d76907661c46e3d86afd320bd7aacc804ba44",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
