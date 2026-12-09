@@ -1,20 +1,20 @@
 {
   "bundle": {
     "file": "bundle.tar",
-    "sha256": "51fb6ffd42340fa0f2d820537712a8570cc4dcbbc83fa58f176b8e196031eebf"
+    "sha256": "fb74999e435ba959167df983f679f03ed07d075d2612854178c494c587961e37"
   },
-  "commit": "f43c886609995b4a2c70b0ab059f6512bd5dfdce",
+  "commit": "98834549c657a5042ed4f8342da802e5b0d56027",
   "dependencies": {
     "ziran/host": {
-      "commit": "266c1f72836abb13d55dc711c30798beabb28dae",
+      "commit": "e3b4f6b119b68353dfb2b474831194fca9949e1b",
       "source": "sibling:host"
     },
     "ziran/json": {
-      "commit": "994e8342f483ac3f313eaa4a70afc0a5cf4a9c17",
+      "commit": "3e41139b9023bd3c032ce1c0d1ea6e1ccb2f9c6f",
       "source": "sibling:json"
     },
     "ziran/text": {
-      "commit": "bc65d4ef4ee2de387714e399156c65e0d30dc2f2",
+      "commit": "b1f8fbe9aff8fa70c0df565beadf3834c3efc59d",
       "source": "sibling:text"
     }
   },
@@ -97,7 +97,7 @@
       },
       "file": "text.zx",
       "interface": "text.zx.d.ts",
-      "interface_sha256": "dff5a819fc47f45559884f66d9bca5c5ce42f34ea983d2366f3d0a90d119ff57",
+      "interface_sha256": "28de2c880adb80dc5b751acda98da02f0e678f296548dc1e5cc33d5100459fdc",
       "kind": "library",
       "sha256": "01c91ed8ce7b6c28db2d0cad39fa2983375cc25032c9f1d21e937226753a2ac7",
       "source": "text.ts"
@@ -106,7 +106,7 @@
   "format": 1,
   "hosts": {
     "files": {
-      "Files.java": "c13e1f14469ace7b3b1de4971618ec4cf899ccca4fa5911c08685b799d888c22",
+      "Files.java": "312dd17d35b647f5a0c830e89915b66bae4e7cc03d687923afa17104dcb8628f",
       "android.c": "dc78185437fd729edf89ad6aa2b8d2d172a6d26c062d55744ded94f2cafd2d30",
       "gtk.c": "e54a81fb1964c2be72ae8776bce5f54dade5a43f20437409a8e7a0fc6cb1ed66",
       "protocol.c": "81de3fb53f78bb898157666e14565ad43a01a4a10cd4fed60bfee83f411bff85",
@@ -118,8 +118,8 @@
   },
   "name": "ziran/files",
   "toolchain": {
-    "commit": "228c0359e4b04470554fd22543ed10c06c416f51",
-    "compiler_sha256": "92c603e3f1365203606878d9afd2947346f487a46ee66cd834b4427530241799",
+    "commit": "39b6b8b54309910287eb9a9ae21ae36cfbe7ecb0",
+    "compiler_sha256": "8807df313b44eb0c10745836a459ab4c3150498c7eb6cc76f0befff30ca21866",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
