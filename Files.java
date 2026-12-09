@@ -207,12 +207,12 @@ public final class Files {
      * belong to the main thread, which answers within two seconds.
      */
     public String call(String request) {
-        if (Looper.myLooper() == Looper.getMainLooper())
-            return callOnMain(request);
+        if (Looper.myLooper() == Looper.getMainLooper() || polling(request))
+            return handle(request);
         final String[] reply = {null};
         final CountDownLatch done = new CountDownLatch(1);
         new Handler(Looper.getMainLooper()).post(() -> {
-            reply[0] = callOnMain(request);
+            reply[0] = handle(request);
             done.countDown();
         });
         try {
@@ -224,7 +224,19 @@ public final class Files {
         }
         return reply[0];
     }
-    private synchronized String callOnMain(String request) {
+    /**
+     * Polls only read the job's state, so they answer on the caller's thread:
+     * while a game's activity pauses for the picker, the main thread waits
+     * for that game's thread.
+     */
+    private static boolean polling(String request) {
+        try {
+            return new JSONObject(request).optString("op").equals("poll");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+    private synchronized String handle(String request) {
         if (closed)
             return error("closed").toString();
         try {
