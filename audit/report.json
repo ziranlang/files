@@ -6,7 +6,7 @@
   "reviewed_at": "2026-12-10",
   "source_commit": "05b754336b41efc288521c1ddf9d1b1b78733453",
   "source_files": {
-    "Files.java": "a2dc3867af426a4ac0adb5b9b3f38c0e17b6b7d2d104cf99100c0f60dcdc3b60",
+    "Files.java": "04b646ff823c62fb819b5e7e232eff22aba1b7a62db4c393a15b886a9c5c13ab",
     "android.c": "dc78185437fd729edf89ad6aa2b8d2d172a6d26c062d55744ded94f2cafd2d30",
     "client.c": "90ad638cc279d5c9737b8fb5c51acda8b5110b3a3a1da5169ee77c1ba0cb4251",
     "gtk.c": "21dbf1db04d5a84456c0c166573d861d6ecea159bcc3ee183f0894917735c2ee",
@@ -17,7 +17,7 @@
     "service.json": "b8bdb1d2b52288c27c6aa408e5f75b1c2959fc5ccd9862a03b48eefc2772251a",
     "text.ts": "157c129b342901c0121e13e5a68f8c7aa1092786fdc956aa546255d73ab0c710",
     "transfer.ts": "42d238c4e5eeae454338fc184084291b615f6451e1baebc07304fca68a7fe3b8",
-    "web.ts": "faed961e2930afd443e582953561bb3d93a6e3490766f077c0450a0f9be46c47",
+    "web.ts": "2ff380cdc4abde6e8d209511d0234aa302cee2a098ee30477888bcbd8d315c99",
     "zx-package.json": "62fb81d52475fe6b462b755acd1ee3a69d0c3494a04f5a2b3f2c31100a725a98"
   },
   "status": "reviewed-with-findings",
@@ -107,6 +107,16 @@
         "zx-package.json"
       ],
       "scope": "Compared dependency changes with the prior review and checked each new exact commit against its canonical module checkout. All other manifest fields and reviewed source fingerprints matched."
+    },
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Claude-assisted internal review",
+      "source_commit": "fe9430b47c8980cf44ce51d6552abc35650f852e",
+      "files": [
+        "Files.java",
+        "web.ts"
+      ],
+      "scope": "Compared Files.java, web.ts with the preceding reviewed version. The only change is wording in one comment; no code, declaration or behavior changed. All other reviewed source fingerprints matched."
     }
   ]
 }
