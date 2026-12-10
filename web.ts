@@ -1,4 +1,4 @@
-// Optional browser host provider; guest code has no DOM or file handle access.
+// Browser host provider; guest code has no DOM or file handle access.
 export function prepare() {
   type Job = {
     id: number;

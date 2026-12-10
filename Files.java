@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Optional Storage Access Framework picker. The C protocol validates requests. */
+/** Storage Access Framework picker. The C protocol validates requests. */
 public final class Files {
     private static final class Job {
         int id, request;

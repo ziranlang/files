@@ -1,6 +1,6 @@
 # Text file selection
 
-`text.ts` binds the optional `files` service. `openText(picker, maxBytes)` and
+`text.ts` binds the `files` service. `openText(picker, maxBytes)` and
 `saveText(picker, name, text)` start a system file operation and return an ID.
 The picker supplies its title, confirmation/cancellation labels and one to eight
 MIME types. Use app translations for those labels. A save name is a basename,
