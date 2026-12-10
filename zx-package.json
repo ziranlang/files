@@ -9,8 +9,6 @@
     }
   },
   "dependencies": {
-    "ziran/json": "latest",
-    "ziran/text": "b5d2735c74c67ba8f6cf0dc6cd7d1b41a1f940d2",
     "ziran/host": "3e9b517b8be891b3f826fff16d326dacadeadf27"
   },
   "hosts": {
@@ -20,7 +18,9 @@
       "android.c",
       "gtk.c",
       "protocol.c",
-      "protocol.h"
-    ]
+      "protocol.h",
+      "request.h"
+    ],
+    "native": "native.json"
   }
 }
