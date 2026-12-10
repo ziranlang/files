@@ -25,6 +25,9 @@ FilesWriter *files_workspace_create_writer(FilesWorkspace *workspace, const char
  * Serialize access to each reader, including close and disposal. */
 FilesReader *files_workspace_open_reader(FilesWorkspace *workspace, const char *name,
                                          size_t limit, char *error, size_t error_size);
+/* Keep the same file open for an independent consumer. Dispose the returned
+ * reader independently. Reads use explicit offsets on both readers. */
+FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_size);
 int files_reader_size(FilesReader *reader, size_t *size, char *error,
                       size_t error_size);
 int files_reader_read(FilesReader *reader, size_t offset, unsigned char *bytes,
