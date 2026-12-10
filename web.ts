@@ -103,6 +103,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
   }
   function open(q: any, t: Job) {
     const input = (t.input = document.createElement("input"));
+    Reflect.set(input, Symbol.for("ziran.web.hostNode"), true);
     input.type = "file";
     input.accept = q.types.join(",");
     input.hidden = true;
