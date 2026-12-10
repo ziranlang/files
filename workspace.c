@@ -185,6 +185,16 @@ static int remove_contents(int directory, char *error, size_t error_size) {
   return complete;
 }
 
+#ifdef __EMSCRIPTEN__
+static int remove_stale(int parent, char *error, size_t error_size) {
+  /* Browser workspaces disappear with their owning filesystem on refresh.
+     Another workspace in this instance may still be active. */
+  (void)parent;
+  (void)error;
+  (void)error_size;
+  return 1;
+}
+#else
 static int workspace_leaf(const char *name) {
   if (strlen(name) != 11 || memcmp(name, "work-", 5) != 0) {
     return 0;
@@ -200,14 +210,6 @@ static int workspace_leaf(const char *name) {
 }
 
 static int remove_stale(int parent, char *error, size_t error_size) {
-#ifdef __EMSCRIPTEN__
-  /* Browser workspaces disappear with their owning filesystem on refresh.
-     Another workspace in this instance may still be active. */
-  (void)parent;
-  (void)error;
-  (void)error_size;
-  return 1;
-#else
   int reader = openat(parent, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   DIR *entries = reader < 0 ? NULL : fdopendir(reader);
   if (!entries) {
@@ -258,8 +260,8 @@ static int remove_stale(int parent, char *error, size_t error_size) {
   }
   closedir(entries);
   return complete;
-#endif
 }
+#endif
 
 FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
                                      size_t error_size) {
