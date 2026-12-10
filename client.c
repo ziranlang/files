@@ -182,10 +182,16 @@ static ZxValue cancel(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t coun
 }
 
 void zx_files_workspace_register(ZxRuntime *r);
+#ifdef __EMSCRIPTEN__
+void zx_files_web_transfer_register(ZxRuntime *r);
+#endif
 
 void zx_files_register(ZxRuntime *r, void *host) {
   (void)host;
   zx_files_workspace_register(r);
+#ifdef __EMSCRIPTEN__
+  zx_files_web_transfer_register(r);
+#endif
   zx_register_native(r, "files.openText", open_text);
   zx_register_native(r, "files.saveText", save_text);
   zx_register_native(r, "files.importFile", import_file);

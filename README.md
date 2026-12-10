@@ -19,12 +19,14 @@ caller owns, without passing their bytes through the program.
 `root/name` to the chosen destination, proposing `suggested` as its name. `root`
 is an absolute path without `.` or `..` components, `name` and `suggested` are
 basenames, and `maxBytes` is at most 64 MiB. An import accepts a regular file. It
-writes a private temporary file in `root`, syncs it and renames it over `name`,
+writes a private temporary file in `root` and renames it over `name`,
 which replaces a symbolic link there instead of following it. An export reads
 only a regular file that is not a symbolic link. A finished transfer reports
 the chosen basename and empty text, and `poll` and `cancel` work as for text.
 Cancellation or a failure removes the temporary file or the partly written
-destination. Browsers report `unsupported`.
+destination. Native imports sync the temporary file before publishing it.
+Browser imports write to the runtime's memory filesystem; browser exports
+report `unsupported`.
 
 One operation is active per runtime. IDs increase and are never reused during
 that runtime. Poll consumes a terminal result once. `cancel(id)` consumes the
@@ -56,6 +58,14 @@ uses the extension's injected `ziranPickText(query, signal)` bridge instead of
 browser pickers. The extension shows the editor's file dialogs and performs
 bounded local reads and completed writes. Its dialogs supply OS cancellation
 labels and do not expose MIME filters. Nonlocal URI schemes fail explicitly.
+
+Browser binary imports always use the browser file input. The provider copies
+the selected file in 64 KiB chunks through the module's C writer into the same
+memory filesystem used by workspaces, ZIP and SQLite. It does not interpret
+the bytes as text or store them in IndexedDB. The destination is replaced only
+after the complete copy succeeds. Cancelling or disposing the request aborts
+the writer and removes its partial file. Callers cancel a pending import before
+closing its workspace.
 
 `workspace.ts` gives a program a private folder for temporary files, such as
 an imported archive and the files extracted from it. `workspace(namespace)`

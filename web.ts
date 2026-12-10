@@ -1,5 +1,10 @@
 // Browser host provider; guest code has no DOM or file handle access.
-export function prepare() {
+export function prepare(host?: { native(name: string): (...args: any[]) => any }) {
+  type ImportWriter = {
+    write(bytes: number[]): void;
+    finish(): void;
+    abort(): void;
+  };
   type Job = {
     id: number;
     cancelled: boolean;
@@ -7,6 +12,7 @@ export function prepare() {
     input?: HTMLInputElement;
     writer?: any;
     editor?: AbortController;
+    importer?: ImportWriter;
   };
   const pick = (globalThis as any).ziranPickText;
   let next = 0,
@@ -19,6 +25,11 @@ export function prepare() {
     bytes(v).length <= max &&
     new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes(v)) === v &&
     (nul || !v.includes("\0"));
+  const basename = (name: any) =>
+    text(name, 255) &&
+    !!name &&
+    ![".", ".."].includes(name) &&
+    !/[\x00-\x1f\x7f/\\]/.test(name);
   function valid(q: any): boolean {
     if (
       !text(q.title, 256) ||
@@ -39,18 +50,31 @@ export function prepare() {
     ) {
       return false;
     }
+    if (q.op === "import") {
+      return (
+        basename(q.name) &&
+        text(q.root, 4096) &&
+        q.root.startsWith("/") &&
+        q.root.length > 1 &&
+        q.root
+          .slice(1)
+          .split("/")
+          .every((part: string) => !!part && part !== "." && part !== "..") &&
+        Number.isInteger(q.maxBytes) &&
+        q.maxBytes >= 1 &&
+        q.maxBytes <= 67108864
+      );
+    }
     return q.op === "open"
       ? Number.isInteger(q.maxBytes) && q.maxBytes >= 1 && q.maxBytes <= 1048576
-      : text(q.name, 255) &&
-          !!q.name &&
-          ![".", ".."].includes(q.name) &&
-          !/[\x00-\x1f\x7f/\\]/.test(q.name) &&
-          text(q.text, 1048576, true);
+      : basename(q.name) && text(q.text, 1048576, true);
   }
   function settle(t: Job, result: object) {
     t.input?.remove();
     t.input = undefined;
     t.writer = undefined;
+    t.importer?.abort();
+    t.importer = undefined;
     if (job !== t) {
       return;
     }
@@ -90,6 +114,9 @@ export function prepare() {
       () =>
         void (async () => {
           try {
+            if (t.cancelled || closed || job !== t) {
+              return;
+            }
             const file = input.files?.[0];
             if (!file) {
               settle(t, { state: "cancelled" });
@@ -97,6 +124,31 @@ export function prepare() {
             }
             if (file.size > q.maxBytes) {
               settle(t, error("size"));
+              return;
+            }
+            if (q.op === "import") {
+              const writer: ImportWriter = host!.native("files.importWriter")(
+                q.root,
+                q.name,
+                q.maxBytes
+              );
+              t.importer = writer;
+              for (let offset = 0; offset < file.size; offset += 65536) {
+                const end = Math.min(offset + 65536, file.size);
+                const data = await file.slice(offset, end).arrayBuffer();
+                if (t.cancelled || closed || job !== t) {
+                  writer.abort();
+                  t.importer = undefined;
+                  return;
+                }
+                if (data.byteLength !== end - offset) {
+                  throw Error("io");
+                }
+                writer.write(Array.from(new Uint8Array(data)));
+              }
+              writer.finish();
+              t.importer = undefined;
+              settle(t, { state: "done", name: file.name, text: "" });
               return;
             }
             const data = await file.slice(0, q.maxBytes + 1).arrayBuffer();
@@ -170,15 +222,17 @@ export function prepare() {
       }
       if (closed) {
         result = error("closed");
-      } else if (q?.op === "import" || q?.op === "export") {
+      } else if (q?.op === "export") {
         result = error("unsupported");
-      } else if (q?.op === "open" || q?.op === "save") {
+      } else if (q?.op === "open" || q?.op === "save" || q?.op === "import") {
         if (!valid(q)) {
           result = error("request");
         } else if (job) {
           result = error("busy");
         } else if (next === 2147483647) {
           result = error("capacity");
+        } else if (q.op === "import" && !host) {
+          result = error("unavailable");
         } else if (
           typeof pick !== "function" &&
           q.op === "save" &&
@@ -188,7 +242,9 @@ export function prepare() {
         } else {
           const t: Job = { id: ++next, cancelled: false };
           job = t;
-          if (typeof pick === "function") {
+          if (q.op === "import") {
+            open(q, t);
+          } else if (typeof pick === "function") {
             void editor(q, t);
           } else if (q.op === "open") {
             open(q, t);
@@ -209,7 +265,9 @@ export function prepare() {
       } else if (q.op === "cancel") {
         const t = job;
         t.cancelled = true;
-        if (t.result) {
+        if (t.input || t.importer) {
+          settle(t, { state: "cancelled" });
+        } else if (t.result) {
           job = undefined;
         }
         t.editor?.abort();
@@ -229,6 +287,8 @@ export function prepare() {
       closed = true;
       if (job) {
         job.cancelled = true;
+        job.importer?.abort();
+        job.importer = undefined;
         job.editor?.abort();
         job.input?.remove();
         if (job.writer) {

@@ -1,4 +1,5 @@
 {
   "register": "zx_files_register",
-  "sources": ["client.c", "workspace.c", "workspace-native.c"]
+  "sources": ["client.c", "workspace.c", "workspace-native.c"],
+  "web": { "sources": ["web-transfer.c"] }
 }

@@ -28,7 +28,8 @@
       "protocol.c",
       "protocol.h",
       "request.h",
-      "workspace.h"
+      "workspace.h",
+      "web-transfer.c"
     ],
     "native": "native.json"
   }
