@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/files",
-  "description": "Generic Tao files module for portable ZX applications.",
+  "description": "Open and save text files through the system file picker.",
   "entries": {
     "text": {
       "source": "text.ts",
