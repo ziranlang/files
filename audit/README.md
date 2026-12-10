@@ -7,7 +7,7 @@ whole files up to 64 MiB between a system picker and a caller folder. The C
 client and provider validate picker labels, MIME types, basenames, roots and
 limits. The GTK provider runs one dialog and one GTask worker at a time, the
 Android provider uses the Storage Access Framework on one owned thread, and the
-browser provider handles text only.
+browser provider handles text and imports binary files into runtime memory.
 
 Local Linux checks drove the GTK chooser on a private display in a host built
 with AddressSanitizer and UndefinedBehaviorSanitizer. Imports of a gzip Gnumeric
@@ -27,7 +27,8 @@ dismissed.
 
 ### FILES-1 Transfer confinement depends on the caller's root
 
-Medium severity. `client.c`, `protocol.c`, `request.h`, `gtk.c`, `Files.java`.
+Medium severity. `client.c`, `protocol.c`, `request.h`, `gtk.c`, `Files.java`,
+`web.ts`, `web-transfer.c`.
 
 Import and export accept any absolute root without . or .. components and a
 basename. The provider confines the file to that root with openat, O_NOFOLLOW
@@ -76,8 +77,9 @@ GTK, GIO and the Android Storage Access Framework are reviewed only where this
 module calls them. Their dialogs and document providers decide which locations a
 user can choose.
 
-Browser hosts implement text pickers in web.ts and report transfers as
-unsupported.
+Browser imports are temporary files in runtime memory and do not survive a
+reload. Browser binary exports remain unsupported. Browser file dialogs may
+remain open after cancellation; later selections are ignored.
 
 Workspaces trust the host base folder (`XDG_CACHE_HOME`, `HOME` or the Android
 files folder) and follow links in it. The `ziran`, `files`, namespace and work
@@ -102,3 +104,18 @@ files folder was owner-only and was removed on close.
 The browser follow-up at `037ecec3d75f` limits stale cleanup to native hosts so
 browser builds compile without an unused function. Browser, Android and Linux
 compiles were warning-free and the Linux sanitizer checks passed again.
+
+The browser import follow-up at `0a99ce639e7d` reviewed `web.ts` and the new
+C writer in `web-transfer.c`, including its Emscripten registration and package
+metadata. A real Chromium file input imported a Breeze ZIP into a workspace,
+then ZIP and read-only SQLite decoded its Habits records. The review checked
+bounded 64 KiB reads, byte and size validation, exclusive temporary creation,
+atomic replacement, abort and finalizer cleanup, and ignoring late selection.
+
+Local browser checks passed 21 C boundary assertions and exercised oversized
+input, cancellation after streaming, a byte-exact 4 MiB retry and disposal
+while copying. Failure and cancellation preserved old destination bytes and
+left no partial files. Text selection preserved Unicode, BOM and NUL. Strict
+TypeScript, formatting, native C99 client and Emscripten C99 compiles passed.
+No root browser provider or persistent browser storage changed. The existing
+caller-root finding also applies to the browser C writer.

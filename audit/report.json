@@ -8,21 +8,22 @@
   "source_files": {
     "Files.java": "04b646ff823c62fb819b5e7e232eff22aba1b7a62db4c393a15b886a9c5c13ab",
     "android.c": "dc78185437fd729edf89ad6aa2b8d2d172a6d26c062d55744ded94f2cafd2d30",
-    "client.c": "4b63596477c4033cdf504ad58b762f409d9d8ef6021ce7967400844a9691c022",
+    "client.c": "d85c052b03f986ac32dbfd85487824eba435858b95d094d3386c8a0fcda90ea5",
     "gtk.c": "21dbf1db04d5a84456c0c166573d861d6ecea159bcc3ee183f0894917735c2ee",
-    "native.json": "48937b0b2e35c1c2d7d3524c947b38d78534b1f683ffa88c498d74ea79142c73",
+    "native.json": "ac029d87c463f2320e932d5e0fa45f8a24666c08106ecf741b954ceed0760492",
     "protocol.c": "65f95d369b872107a53fade004b9b4b4efdf5c45fab39ea1457ed5ddf603e800",
     "protocol.h": "f1e3d3604198e998e7daa64e82a1526a56b9c26a056ce4a7df25acdfa1c326be",
     "request.h": "e68d512dd0dd36f13eafcc6d110d5bf4d0f896da032b8bfd94fad3aba421f384",
     "service.json": "b8bdb1d2b52288c27c6aa408e5f75b1c2959fc5ccd9862a03b48eefc2772251a",
     "text.ts": "157c129b342901c0121e13e5a68f8c7aa1092786fdc956aa546255d73ab0c710",
     "transfer.ts": "42d238c4e5eeae454338fc184084291b615f6451e1baebc07304fca68a7fe3b8",
-    "web.ts": "2ff380cdc4abde6e8d209511d0234aa302cee2a098ee30477888bcbd8d315c99",
+    "web-transfer.c": "a68805007b0ab805e8fff8d6e10e70d5a47123129b448c7d6589dda0bedf7a58",
+    "web.ts": "b372485f281d7ae5ca27eb741c84e33317622e0fe94978dc63d7937705dfbbf2",
     "workspace-native.c": "29563a91789ed1021a6b5908b13363a5cb672d4bbd43c471dee738f48f336223",
     "workspace.c": "2b62785de247bd6209c8a38564b0d4b5cdcd03f55acac984a8e50a626566d733",
     "workspace.h": "2afb5b8e5c424699664a72e12a449a3a18f2b98ee02aa7561d582fb61d37b8af",
     "workspace.ts": "5c56ac6d132df9e8a7f5142e06eec710eb729e3130aa8ec1117dd25e3cba2882",
-    "zx-package.json": "8779e69465a6ba64b3516092069f8ecacb3e8ab0bb2892f90a61a4784cc1e61e"
+    "zx-package.json": "c86e62bfa80ef699a28f9372ba7d3089d38924d34f34dfc1e0dc16949f83495a"
   },
   "status": "reviewed-with-findings",
   "findings": [
@@ -36,7 +37,9 @@
         "protocol.c",
         "request.h",
         "gtk.c",
-        "Files.java"
+        "Files.java",
+        "web.ts",
+        "web-transfer.c"
       ],
       "evidence": "Import and export accept any absolute root without . or .. components and a basename. The provider confines the file to that root with openat, O_NOFOLLOW and renameat, but it cannot tell whether the root is the caller's private folder. A host that passes a guest-chosen root lets that guest read or replace files there through the user's picker choice.",
       "recommendation": "Hosts derive the root from their own private storage and never take it from a guest request."
@@ -78,7 +81,7 @@
   ],
   "limitations": [
     "GTK, GIO and the Android Storage Access Framework are reviewed only where this module calls them. Their dialogs and document providers decide which locations a user can choose.",
-    "Browser hosts implement text pickers in web.ts and report transfers as unsupported.",
+    "Browser imports are temporary files in the runtime memory filesystem and do not persist across reloads. Browser binary exports remain unsupported. Browser file dialogs may remain open after cancellation, but any later selection is ignored.",
     "Workspaces trust the host base folder (XDG_CACHE_HOME, HOME or the Android files folder) and follow links in it. The ziran, files, namespace and work folders created below it refuse links and must be owner-only."
   ],
   "quantum": {
@@ -103,7 +106,7 @@
       "accessed_at": "2026-12-10"
     }
   ],
-  "scope": "The typed entries open and save UTF-8 text up to 1 MiB and import or export whole files up to 64 MiB between a system picker and a caller folder. The C client and provider validate picker labels, MIME types, basenames, roots and limits. The GTK provider runs one dialog and one GTask worker at a time, the Android provider uses the Storage Access Framework on one owned thread, and the browser provider handles text only.",
+  "scope": "The typed entries open and save UTF-8 text up to 1 MiB and import or export whole files up to 64 MiB between a system picker and a caller folder. The C client and provider validate picker labels, MIME types, basenames, roots and limits. The GTK provider runs one dialog and one GTask worker at a time, the Android provider uses the Storage Access Framework on one owned thread, and the browser provider handles text and imports binary files into its runtime memory filesystem using a C writer.",
   "verification": "Local Linux checks drove the GTK chooser on a private display in a host built with AddressSanitizer and UndefinedBehaviorSanitizer. Imports of a gzip Gnumeric file and a zip OpenDocument spreadsheet and an export back out were byte-identical and left no temporary files. An import over a symbolic link replaced the link and left its target unchanged. An export from a symbolic link failed. Oversized imports and exports failed with size and left no output. Cancelling in the dialog and during 60 MB imports left nothing behind. Basenames with .., a relative root and a root with .. were rejected before any dialog. On a private Android 11 x86_64 emulator, an app built with this module imported a Gnumeric file from Downloads into its private folder byte-identical with mode 0600 and no temporary file, exported it through the Storage Access Framework byte-identical, and reported cancelled with no partial file when the picker was dismissed.",
   "follow_up_reviews": [
     {
@@ -166,6 +169,19 @@
         "workspace.c"
       ],
       "scope": "Compared workspace.c with the preceding review. The browser build now compiles only its no-op stale cleanup, and the native leaf check and cleanup are unchanged. Browser, Android and Linux compiles were warning-free, and the 87 Linux sanitizer assertions passed again."
+    },
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Codex-assisted internal review",
+      "source_commit": "0a99ce639e7d4efbb1dc503a640802893791dbfe",
+      "files": [
+        "client.c",
+        "native.json",
+        "web.ts",
+        "web-transfer.c",
+        "zx-package.json"
+      ],
+      "scope": "Reviewed browser binary imports through the existing Files importFile/poll/cancel API: real browser File input, 64 KiB bounded reads, a C writer with strict byte and size checks, exclusive private temporary creation relative to a no-follow directory descriptor, atomic replacement, and abort on cancellation or disposal. The C writer is registered only for Emscripten. No root provider changes or IndexedDB persistence were added. A private Chromium run selected a genuine-format Breeze ZIP through its real file input and successfully decoded Habits records through ZIP and read-only SQLite. Twenty-one C writer boundary assertions covered invalid bytes, oversized chunks and files, link roots and destinations, preservation of old data before commit or after abort, empty files and byte-exact multichunk writes. Browser provider cases verified size rejection, cancellation after bytes had streamed, successful byte-exact 4 MiB retry and disposal during copying, all without partial files or changing the old destination on failure. Text selection still preserved Unicode, BOM and NUL. Strict TypeScript, formatting, native C99 client compile and Emscripten C99 compile with Wall/Wextra/Werror passed."
     }
   ]
 }
