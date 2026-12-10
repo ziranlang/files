@@ -1,6 +1,7 @@
 #include "workspace.h"
 #include "reader-native.h"
 #include "request.h"
+#include "writer-native.h"
 #include "zx/runtime.h"
 
 #include <stdio.h>
@@ -152,6 +153,25 @@ static ZxValue open_reader(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_userdata(r, &reader_class, reader, methods);
 }
 
+static ZxValue create_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                             size_t count) {
+  (void)self;
+  FilesWorkspace *workspace = get_workspace(args, count);
+  if (count < 3 || !files_basename(args[1]) ||
+      !files_integer(args[2], 1, FILES_WRITER_LIMIT)) {
+    fail(r, "invalid writer basename or file limit");
+  }
+  char *name = zx_to_utf8(r, args[1]);
+  char error[192];
+  FilesWriter *writer = files_workspace_create_writer(
+      workspace, name, (size_t)args[2].number, error, sizeof error);
+  free(name);
+  if (!writer) {
+    fail(r, error);
+  }
+  return files_writer_value(r, writer);
+}
+
 static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
                               size_t count) {
   (void)self;
@@ -173,6 +193,7 @@ static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
   ZxValue methods = zx_object(r, NULL, NULL, 0);
   method(r, methods, "root", root);
   method(r, methods, "open", open_reader);
+  method(r, methods, "create", create_writer);
   method(r, methods, "remove", remove_file);
   method(r, methods, "close", close_workspace);
   return zx_userdata(r, &workspace_class, workspace, methods);

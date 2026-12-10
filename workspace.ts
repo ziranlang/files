@@ -7,9 +7,17 @@ export interface FileReader {
   close: () => void;
 }
 
+/** Atomic temporary-file writer; each write accepts at most 64 KiB. */
+export interface FileWriter {
+  write: (bytes: number[]) => void;
+  finish: () => void;
+  abort: () => void;
+}
+
 export interface Workspace {
   root: () => string;
   open: (name: string, maxBytes: number) => FileReader;
+  create: (name: string, maxBytes: number) => FileWriter;
   remove: (name: string) => void;
   close: () => void;
 }

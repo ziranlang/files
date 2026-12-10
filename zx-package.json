@@ -30,6 +30,9 @@
       "request.h",
       "workspace.h",
       "reader-native.h",
+      "path.h",
+      "writer.h",
+      "writer-native.h",
       "web-transfer.c"
     ],
     "native": "native.json"

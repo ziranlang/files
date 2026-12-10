@@ -90,6 +90,19 @@ opened descriptor when the file is renamed, removed or the workspace is closed;
 close each reader when finished. Garbage collection also closes its descriptor.
 The pure C API in `workspace.h` provides the same bounded reads for other modules
 without importing the picker or linking graphical dependencies.
+
+`create(name, maxBytes)` returns a `FileWriter` for bounded reconstruction of a
+file, for example from durable storage chunks. Its explicit maximum is 128 MiB.
+`write(bytes)` accepts at most 64 KiB of integer bytes per call. `finish()` closes
+the completed private temporary file and atomically renames it over the target;
+the previous target remains readable until then. A target symbolic link is
+replaced rather than followed. Native hosts sync the temporary file first.
+`abort()` is idempotent. Invalid bytes, overflow, I/O failure and garbage
+collection abort and remove the temporary file without replacing the target.
+Close or abort every writer before closing its workspace. Writes and finish
+after completion or abort fail. The same C core in `writer.h` serves workspace
+writers and browser imports; neither path constructs a whole-file byte array.
+
 Native adapters can borrow a reader using `files_reader_from_value` from
 `reader-native.h`. They must retain the source userdata in the runtime for the
 entire borrow and must not dispose it. Explicit close remains observable by all

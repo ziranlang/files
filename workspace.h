@@ -2,6 +2,7 @@
 #define ZIRAN_FILES_WORKSPACE_H
 
 #include <stddef.h>
+#include "writer.h"
 
 typedef struct FilesWorkspace FilesWorkspace;
 typedef struct FilesReader FilesReader;
@@ -16,6 +17,9 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
                            size_t error_size);
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size);
 void files_workspace_dispose(FilesWorkspace *workspace);
+FilesWriter *files_workspace_create_writer(FilesWorkspace *workspace, const char *name,
+                                           size_t limit, char *error,
+                                           size_t error_size);
 
 /* Readers own a regular-file descriptor, not the workspace or a path.
  * Serialize access to each reader, including close and disposal. */

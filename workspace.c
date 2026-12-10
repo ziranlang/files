@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "path.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -30,23 +31,6 @@ static int failure(char *error, size_t size, const char *message) {
     snprintf(error, size, "%s", message);
   }
   return 0;
-}
-
-static int basename_valid(const char *name) {
-  if (!name) {
-    return 0;
-  }
-  size_t length = strlen(name);
-  if (!length || length > 255 || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
-    return 0;
-  }
-  for (size_t index = 0; index < length; index++) {
-    unsigned char value = (unsigned char)name[index];
-    if (value < 32 || value == 127 || value == '/' || value == '\\') {
-      return 0;
-    }
-  }
-  return 1;
 }
 
 static int namespace_valid(const char *name) {
@@ -111,7 +95,7 @@ static int open_root(char *base, char *path) {
     if (end) {
       *end = 0;
     }
-    if (!basename_valid(start)) {
+    if (!files_basename_valid(start)) {
       close(directory);
       directory = -1;
       errno = EINVAL;
@@ -161,7 +145,7 @@ static int remove_contents(int directory, char *error, size_t error_size) {
       continue;
     }
     struct stat information;
-    if (++count > WORKSPACE_FILE_LIMIT || !basename_valid(entry->d_name) ||
+    if (++count > WORKSPACE_FILE_LIMIT || !files_basename_valid(entry->d_name) ||
         fstatat(directory, entry->d_name, &information, AT_SYMLINK_NOFOLLOW) != 0 ||
         !S_ISREG(information.st_mode)) {
       complete = failure(error, error_size,
@@ -355,7 +339,7 @@ const char *files_workspace_root(const FilesWorkspace *workspace) {
 
 int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *error,
                            size_t error_size) {
-  if (!workspace || workspace->directory < 0 || !basename_valid(name)) {
+  if (!workspace || workspace->directory < 0 || !files_basename_valid(name)) {
     return failure(error, error_size, "closed workspace or invalid basename");
   }
   struct stat information;
@@ -400,9 +384,16 @@ void files_workspace_dispose(FilesWorkspace *workspace) {
   free(workspace);
 }
 
+FilesWriter *files_workspace_create_writer(FilesWorkspace *workspace, const char *name,
+                                           size_t limit, char *error,
+                                           size_t error_size) {
+  return files_writer_open_at(workspace ? workspace->directory : -1, name, limit, error,
+                              error_size);
+}
+
 FilesReader *files_workspace_open_reader(FilesWorkspace *workspace, const char *name,
                                          size_t limit, char *error, size_t error_size) {
-  if (!workspace || workspace->directory < 0 || !basename_valid(name) || !limit ||
+  if (!workspace || workspace->directory < 0 || !files_basename_valid(name) || !limit ||
       limit > FILES_READER_LIMIT) {
     failure(error, error_size, "closed workspace or invalid reader request");
     return NULL;
