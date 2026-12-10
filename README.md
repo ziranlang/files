@@ -57,6 +57,22 @@ browser pickers. The extension shows the editor's file dialogs and performs
 bounded local reads and completed writes. Its dialogs supply OS cancellation
 labels and do not expose MIME filters. Nonlocal URI schemes fail explicitly.
 
+`workspace.ts` gives a program a private folder for temporary files, such as
+an imported archive and the files extracted from it. `workspace(namespace)`
+creates a new folder and returns `root()`, `remove(name)` and `close()`. The
+namespace names the caller's purpose (`habits-import`): 1 to 64 lowercase
+ASCII letters, digits or hyphens, starting with a letter. It is never a path.
+`root()` is an absolute path, `remove` deletes one regular file by basename,
+and `close` removes every file and the folder. A closed workspace has no root.
+
+The folder is `$XDG_CACHE_HOME/ziran/files/<namespace>/work-XXXXXX` on Linux
+(`~/.cache` when unset), under the app's data folder on Android, and in the
+runtime's memory filesystem in browsers. Folders are owner-only. Each workspace
+holds a lock on its folder while open. Opening a workspace removes folders a
+crashed program left behind and keeps those still locked by a running one. A
+workspace holds at most 1,024 regular files; links and subfolders stop the
+cleanup with an error.
+
 The platform contracts are documented by [GTK](https://docs.gtk.org/gtk3/class.FileChooserDialog.html),
 [Android](https://developer.android.com/training/data-storage/shared/documents-files)
 and the [File System Access specification](https://wicg.github.io/file-system-access/).

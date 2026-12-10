@@ -1,4 +1,4 @@
 {
   "register": "zx_files_register",
-  "sources": ["client.c"]
+  "sources": ["client.c", "workspace.c", "workspace-native.c"]
 }

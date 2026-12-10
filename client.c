@@ -181,8 +181,11 @@ static ZxValue cancel(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t coun
   return ticket(r, args, count, "cancel");
 }
 
+void zx_files_workspace_register(ZxRuntime *r);
+
 void zx_files_register(ZxRuntime *r, void *host) {
   (void)host;
+  zx_files_workspace_register(r);
   zx_register_native(r, "files.openText", open_text);
   zx_register_native(r, "files.saveText", save_text);
   zx_register_native(r, "files.importFile", import_file);

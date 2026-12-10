@@ -10,6 +10,10 @@
     "transfer": {
       "source": "transfer.ts",
       "kind": "library"
+    },
+    "workspace": {
+      "source": "workspace.ts",
+      "kind": "library"
     }
   },
   "dependencies": {
@@ -23,7 +27,8 @@
       "gtk.c",
       "protocol.c",
       "protocol.h",
-      "request.h"
+      "request.h",
+      "workspace.h"
     ],
     "native": "native.json"
   }
