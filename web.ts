@@ -170,6 +170,8 @@ export function prepare() {
       }
       if (closed) {
         result = error("closed");
+      } else if (q?.op === "import" || q?.op === "export") {
+        result = error("unsupported");
       } else if (q?.op === "open" || q?.op === "save") {
         if (!valid(q)) {
           result = error("request");

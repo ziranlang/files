@@ -12,6 +12,20 @@ destination. Open limits count UTF-8 bytes, from 1 byte to 1 MiB (64 KiB by
 default); saves allow up to 1 MiB. Malformed UTF-8 and oversized input fail
 without delivering partial text. A UTF-8 BOM and embedded NUL are preserved.
 
+`transfer.ts` copies whole files between a system picker and a folder the
+caller owns, without passing their bytes through the program.
+`importFile(picker, root, name, maxBytes)` copies the chosen file into
+`root/name`. `exportFile(picker, root, name, suggested, maxBytes)` copies
+`root/name` to the chosen destination, proposing `suggested` as its name. `root`
+is an absolute path without `.` or `..` components, `name` and `suggested` are
+basenames, and `maxBytes` is at most 64 MiB. An import accepts a regular file. It
+writes a private temporary file in `root`, syncs it and renames it over `name`,
+which replaces a symbolic link there instead of following it. An export reads
+only a regular file that is not a symbolic link. A finished transfer reports
+the chosen basename and empty text, and `poll` and `cancel` work as for text.
+Cancellation or a failure removes the temporary file or the partly written
+destination. Browsers report `unsupported`.
+
 One operation is active per runtime. IDs increase and are never reused during
 that runtime. Poll consumes a terminal result once. `cancel(id)` consumes the
 operation immediately and abandons any later result; a worker or system picker

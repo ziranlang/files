@@ -9,10 +9,16 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.system.Os;
+import android.system.OsConstants;
 import com.ziran.app.ResultHost;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
@@ -103,7 +109,20 @@ public final class Files {
             if (name == null || name.getBytes(StandardCharsets.UTF_8).length > 1024)
                 throw new java.io.IOException("Invalid document name");
             String contents = "";
-            if (job.query.getString("op").equals("save")) {
+            String op = job.query.getString("op");
+            if (op.equals("import")) {
+                String failure = importDocument(job, uri);
+                if (failure != null) {
+                    complete(job, error(failure));
+                    return;
+                }
+            } else if (op.equals("export")) {
+                String failure = exportDocument(job, uri);
+                if (failure != null) {
+                    complete(job, error(failure));
+                    return;
+                }
+            } else if (op.equals("save")) {
                 byte[] bytes =
                     job.query.getString("text").getBytes(StandardCharsets.UTF_8);
                 try {
@@ -183,6 +202,91 @@ public final class Files {
         }
         complete(job, result);
     }
+    private String importDocument(Job job, Uri uri) throws Exception {
+        File root = new File(job.query.getString("root"));
+        int limit = job.query.getInt("maxBytes");
+        if (!OsConstants.S_ISDIR(Os.lstat(root.getPath()).st_mode))
+            return "io";
+        File temporary = File.createTempFile(".import-", ".tmp", root);
+        boolean moved = false;
+        try {
+            ParcelFileDescriptor descriptor =
+                context.getContentResolver().openFileDescriptor(uri, "r", job.signal);
+            if (descriptor == null)
+                return "io";
+            try (InputStream input =
+                     new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+                FileOutputStream output = new FileOutputStream(temporary)) {
+                job.stream = input;
+                byte[] chunk = new byte[65536];
+                long size = 0;
+                while (true) {
+                    if (job.cancelled)
+                        return "io";
+                    int count = input.read(chunk);
+                    if (count < 0)
+                        break;
+                    size += count;
+                    if (size > limit)
+                        return "size";
+                    output.write(chunk, 0, count);
+                }
+                output.getFD().sync();
+            }
+            if (job.cancelled)
+                return "io";
+            moved = temporary.renameTo(new File(root, job.query.getString("name")));
+            return moved ? null : "io";
+        } finally {
+            if (!moved)
+                temporary.delete();
+        }
+    }
+    private String exportDocument(Job job, Uri uri) throws Exception {
+        File source =
+            new File(job.query.getString("root"), job.query.getString("name"));
+        int limit = job.query.getInt("maxBytes");
+        boolean written = false;
+        try {
+            android.system.StructStat info = Os.lstat(source.getPath());
+            if (!OsConstants.S_ISREG(info.st_mode))
+                return "io";
+            if (info.st_size > limit)
+                return "size";
+            ParcelFileDescriptor descriptor =
+                context.getContentResolver().openFileDescriptor(uri, "wt", job.signal);
+            if (descriptor == null)
+                return "io";
+            try (FileInputStream input = new FileInputStream(source);
+                OutputStream output =
+                    new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
+                job.stream = output;
+                byte[] chunk = new byte[65536];
+                long size = 0;
+                while (true) {
+                    if (job.cancelled)
+                        return "io";
+                    int count = input.read(chunk);
+                    if (count < 0)
+                        break;
+                    size += count;
+                    if (size > limit)
+                        return "size";
+                    output.write(chunk, 0, count);
+                }
+                output.flush();
+            }
+            written = !job.cancelled;
+            return written ? null : "io";
+        } finally {
+            if (!written) {
+                try {
+                    DocumentsContract.deleteDocument(context.getContentResolver(), uri);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
     private static void interrupt(Job job) {
         job.signal.cancel();
         Closeable stream = job.stream;
@@ -244,7 +348,8 @@ public final class Files {
                 return error("request").toString();
             JSONObject query = new JSONObject(request);
             String op = query.getString("op");
-            if (op.equals("open") || op.equals("save")) {
+            if (op.equals("open") || op.equals("save") || op.equals("import")
+                || op.equals("export")) {
                 Activity attached = window.get();
                 if (!(attached instanceof ResultHost) || attached.isFinishing())
                     return error("unavailable").toString();
@@ -258,18 +363,19 @@ public final class Files {
                 job.id = ++next;
                 job.query = query;
                 job.picker = new WeakReference<>(activity);
-                Intent intent =
-                    new Intent(op.equals("open") ? Intent.ACTION_OPEN_DOCUMENT
-                                                 : Intent.ACTION_CREATE_DOCUMENT);
+                boolean creating = op.equals("save") || op.equals("export");
+                Intent intent = new Intent(creating ? Intent.ACTION_CREATE_DOCUMENT
+                                                    : Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 JSONArray types = query.getJSONArray("types");
                 String[] mime = new String[types.length()];
                 for (int i = 0; i < mime.length; i++)
                     mime[i] = types.getString(i);
-                intent.setType(op.equals("save") ? mime[0] : "*/*");
+                intent.setType(creating ? mime[0] : "*/*");
                 intent.putExtra(Intent.EXTRA_MIME_TYPES, mime);
-                if (op.equals("save"))
-                    intent.putExtra(Intent.EXTRA_TITLE, query.getString("name"));
+                if (creating)
+                    intent.putExtra(Intent.EXTRA_TITLE,
+                        query.getString(op.equals("export") ? "suggested" : "name"));
                 try {
                     job.request = results.registerResult(
                         (code, data) -> selected(job, code, data));

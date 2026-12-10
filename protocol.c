@@ -8,6 +8,8 @@ void zx_files_request_free(ZxFilesRequest *q) {
   free(q->confirm);
   free(q->cancel);
   free(q->name);
+  free(q->root);
+  free(q->suggested);
   if (q->text) {
     memset(q->text, 0, q->length);
     free(q->text);
@@ -30,6 +32,8 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   ZxValue op = files_field(r, request, "op");
   q->op = files_word(op, "open")     ? FILES_OPEN
           : files_word(op, "save")   ? FILES_SAVE
+          : files_word(op, "import") ? FILES_IMPORT
+          : files_word(op, "export") ? FILES_EXPORT
           : files_word(op, "poll")   ? FILES_POLL
           : files_word(op, "cancel") ? FILES_CANCEL
                                      : 0;
@@ -51,7 +55,23 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   if (!files_picker(title, confirm, cancel, types)) {
     return 0;
   }
-  if (q->op == FILES_OPEN) {
+  if (q->op == FILES_IMPORT || q->op == FILES_EXPORT) {
+    ZxValue limit = files_field(r, request, "maxBytes");
+    ZxValue root = files_field(r, request, "root");
+    ZxValue name = files_field(r, request, "name");
+    ZxValue suggested = files_field(r, request, "suggested");
+    if (!files_integer(limit, 1, FILES_BINARY_LIMIT) || !files_root(root) ||
+        !files_basename(name) ||
+        (q->op == FILES_EXPORT && !files_basename(suggested))) {
+      return 0;
+    }
+    q->limit = (size_t)limit.number;
+    q->root = zx_to_utf8(r, root);
+    q->name = zx_to_utf8(r, name);
+    if (q->op == FILES_EXPORT) {
+      q->suggested = zx_to_utf8(r, suggested);
+    }
+  } else if (q->op == FILES_OPEN) {
     ZxValue limit = files_field(r, request, "maxBytes");
     if (!files_integer(limit, 1, FILES_TEXT_LIMIT)) {
       return 0;

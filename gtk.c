@@ -1,14 +1,18 @@
 #include "protocol.h"
 #include "../host/services.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <gtk/gtk.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 enum { PICKING = 1, WORKING, FINISHED, CANCELLED, FAILED };
 
 typedef struct {
   int op;
   GFile *file;
-  char *text;
+  char *text, *root, *name;
   size_t length, limit;
 } Work;
 
@@ -29,6 +33,8 @@ typedef struct {
 static void work_free(void *p) {
   Work *w = p;
   g_clear_object(&w->file);
+  free(w->root);
+  free(w->name);
   if (w->text) {
     memset(w->text, 0, w->length);
     g_free(w->text);
@@ -57,6 +63,152 @@ static void reset(Files *f) {
   f->state = 0;
 }
 
+static int write_all(int fd, const char *bytes, size_t length) {
+  while (length) {
+    ssize_t written = write(fd, bytes, length);
+    if (written < 0 && errno == EINTR) {
+      continue;
+    }
+    if (written <= 0) {
+      return 0;
+    }
+    bytes += written;
+    length -= (size_t)written;
+  }
+  return 1;
+}
+
+static void import_file(Work *w, Output *o, GCancellable *cancel) {
+  if (g_file_query_file_type(w->file, G_FILE_QUERY_INFO_NONE, cancel) !=
+      G_FILE_TYPE_REGULAR) {
+    o->error = "io";
+    return;
+  }
+  int root = open(w->root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (root < 0) {
+    o->error = "io";
+    return;
+  }
+  GFileInputStream *stream = g_file_read(w->file, cancel, NULL);
+  char temporary[64];
+  int fd = -1;
+  for (int attempt = 0; stream && fd < 0 && attempt < 16; attempt++) {
+    g_snprintf(temporary, sizeof temporary, ".import-%08x.tmp", g_random_int());
+    fd = openat(root, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                0600);
+    if (fd < 0 && errno != EEXIST) {
+      break;
+    }
+  }
+  if (!stream || fd < 0) {
+    o->error = "io";
+    if (stream) {
+      g_object_unref(stream);
+    }
+    close(root);
+    return;
+  }
+  char buffer[65536];
+  size_t total = 0;
+  for (;;) {
+    gssize count = g_input_stream_read(G_INPUT_STREAM(stream), buffer, sizeof buffer,
+                                       cancel, NULL);
+    if (count < 0) {
+      o->error = "io";
+      break;
+    }
+    if (!count) {
+      break;
+    }
+    total += (size_t)count;
+    if (total > w->limit) {
+      o->error = "size";
+      break;
+    }
+    if (!write_all(fd, buffer, (size_t)count)) {
+      o->error = "io";
+      break;
+    }
+  }
+  g_object_unref(stream);
+  if (!o->error && fsync(fd)) {
+    o->error = "io";
+  }
+  if (close(fd) && !o->error) {
+    o->error = "io";
+  }
+  if (!o->error && renameat(root, temporary, root, w->name)) {
+    o->error = "io";
+  }
+  if (o->error) {
+    unlinkat(root, temporary, 0);
+  } else {
+    fsync(root);
+  }
+  close(root);
+}
+
+static void export_file(Work *w, Output *o, GCancellable *cancel) {
+  int root = open(w->root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  int fd = root < 0 ? -1 : openat(root, w->name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (root >= 0) {
+    close(root);
+  }
+  struct stat info;
+  if (fd < 0 || fstat(fd, &info) || !S_ISREG(info.st_mode)) {
+    o->error = "io";
+  } else if ((unsigned long long)info.st_size > w->limit) {
+    o->error = "size";
+  }
+  GFileOutputStream *stream =
+      o->error
+          ? NULL
+          : g_file_replace(w->file, NULL, FALSE,
+                           G_FILE_CREATE_PRIVATE | G_FILE_CREATE_REPLACE_DESTINATION,
+                           cancel, NULL);
+  if (!o->error && !stream) {
+    o->error = "io";
+  }
+  char buffer[65536];
+  size_t total = 0;
+  while (!o->error) {
+    ssize_t count = read(fd, buffer, sizeof buffer);
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count < 0) {
+      o->error = "io";
+      break;
+    }
+    if (!count) {
+      break;
+    }
+    total += (size_t)count;
+    if (total > w->limit) {
+      o->error = "size";
+      break;
+    }
+    if (!g_output_stream_write_all(G_OUTPUT_STREAM(stream), buffer, (size_t)count, NULL,
+                                   cancel, NULL)) {
+      o->error = "io";
+    }
+  }
+  if (stream) {
+    if (o->error) {
+      GCancellable *abandon = g_cancellable_new();
+      g_cancellable_cancel(abandon);
+      g_output_stream_close(G_OUTPUT_STREAM(stream), abandon, NULL);
+      g_object_unref(abandon);
+    } else if (!g_output_stream_close(G_OUTPUT_STREAM(stream), cancel, NULL)) {
+      o->error = "io";
+    }
+    g_object_unref(stream);
+  }
+  if (fd >= 0) {
+    close(fd);
+  }
+}
+
 static void worker(GTask *task, void *source, void *data, GCancellable *cancel) {
   (void)source;
   Work *w = data;
@@ -66,6 +218,10 @@ static void worker(GTask *task, void *source, void *data, GCancellable *cancel) 
   if (!o->name || strlen(o->name) > 1024 ||
       !zx_files_utf8((unsigned char *)o->name, strlen(o->name))) {
     o->error = "utf8";
+  } else if (w->op == FILES_IMPORT) {
+    import_file(w, o, cancel);
+  } else if (w->op == FILES_EXPORT) {
+    export_file(w, o, cancel);
   } else if (w->op == FILES_SAVE) {
     if (!g_file_replace_contents(w->file, w->text, w->length, NULL, FALSE,
                                  G_FILE_CREATE_PRIVATE |
@@ -175,7 +331,8 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
     return zx_files_error(r, "request");
   }
   ZxValue result;
-  if (q.op == FILES_OPEN || q.op == FILES_SAVE) {
+  if (q.op == FILES_OPEN || q.op == FILES_SAVE || q.op == FILES_IMPORT ||
+      q.op == FILES_EXPORT) {
     if (f->state) {
       result = zx_files_error(r, "busy");
     } else if (f->next == 2147483647) {
@@ -190,15 +347,23 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
       f->work->limit = q.limit;
       f->work->length = q.length;
       f->work->text = q.text;
+      int transfer = q.op == FILES_IMPORT || q.op == FILES_EXPORT;
+      f->work->root = q.root;
+      f->work->name = transfer ? q.name : NULL;
       q.text = NULL;
+      q.root = NULL;
+      if (transfer) {
+        q.name = NULL;
+      }
+      int saving = q.op == FILES_SAVE || q.op == FILES_EXPORT;
       f->dialog = gtk_file_chooser_dialog_new(
           q.title, NULL,
-          q.op == FILES_OPEN ? GTK_FILE_CHOOSER_ACTION_OPEN
-                             : GTK_FILE_CHOOSER_ACTION_SAVE,
+          saving ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_OPEN,
           q.cancel, GTK_RESPONSE_CANCEL, q.confirm, GTK_RESPONSE_ACCEPT, NULL);
       gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(f->dialog), TRUE);
-      if (q.op == FILES_SAVE) {
-        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(f->dialog), q.name);
+      if (saving) {
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(f->dialog),
+                                          q.op == FILES_SAVE ? q.name : q.suggested);
         gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(f->dialog),
                                                        TRUE);
       }

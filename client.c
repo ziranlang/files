@@ -112,6 +112,46 @@ static ZxValue start(ZxRuntime *r, const ZxValue *args, size_t count, int save) 
   return invoke(r, args[0], object(r, names, values, fields));
 }
 
+static ZxValue transfer(ZxRuntime *r, const ZxValue *args, size_t count, int export) {
+  if (count < (export ? 6u : 5u)) {
+    return error_result(r, zx_utf8(r, "request"));
+  }
+  ZxValue title = files_field(r, args[1], "title");
+  ZxValue confirm = files_field(r, args[1], "confirm");
+  ZxValue cancel = files_field(r, args[1], "cancel");
+  ZxValue types = picker_types(r, args[1]);
+  ZxValue limit = args[export ? 5 : 4];
+  if (!files_picker(title, confirm, cancel, types) || !files_root(args[2]) ||
+      !files_basename(args[3]) || (export && !files_basename(args[4])) ||
+      !files_integer(limit, 1, FILES_BINARY_LIMIT)) {
+    return error_result(r, zx_utf8(r, "request"));
+  }
+  const char *names[] = {"op",   "title", "confirm",  "cancel",   "types",
+                         "root", "name",  "maxBytes", "suggested"};
+  const ZxValue values[] = {zx_utf8(r, export ? "export" : "import"),
+                            title,
+                            confirm,
+                            cancel,
+                            types,
+                            args[2],
+                            args[3],
+                            limit,
+                            export ? args[4] : zx_void()};
+  return invoke(r, args[0], object(r, names, values, COUNT(names) - (export ? 0 : 1)));
+}
+
+static ZxValue import_file(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                           size_t count) {
+  (void)fn;
+  return transfer(r, args, count, 0);
+}
+
+static ZxValue export_file(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                           size_t count) {
+  (void)fn;
+  return transfer(r, args, count, 1);
+}
+
 static ZxValue ticket(ZxRuntime *r, const ZxValue *args, size_t count, const char *op) {
   if (count < 2 || !files_integer(args[1], 1, FILES_ID_LIMIT)) {
     return error_result(r, zx_utf8(r, "request"));
@@ -145,6 +185,8 @@ void zx_files_register(ZxRuntime *r, void *host) {
   (void)host;
   zx_register_native(r, "files.openText", open_text);
   zx_register_native(r, "files.saveText", save_text);
+  zx_register_native(r, "files.importFile", import_file);
+  zx_register_native(r, "files.exportFile", export_file);
   zx_register_native(r, "files.poll", poll);
   zx_register_native(r, "files.cancel", cancel);
 }

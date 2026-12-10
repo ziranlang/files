@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define FILES_TEXT_LIMIT 1048576
+#define FILES_BINARY_LIMIT 67108864
+#define FILES_PATH_LIMIT 4096
 #define FILES_MESSAGE_LIMIT 6300000
 #define FILES_ID_LIMIT 2147483647
 
@@ -109,6 +111,26 @@ static inline int files_basename(ZxValue value) {
     unsigned c = value.heap->text[i];
     if (c < 32 || c == 127 || c == '/' || c == '\\') {
       return 0;
+    }
+  }
+  return 1;
+}
+
+static inline int files_root(ZxValue value) {
+  if (!files_text(value, FILES_PATH_LIMIT, 0) || value.heap->length < 2 ||
+      value.heap->text[0] != '/') {
+    return 0;
+  }
+  size_t start = 1;
+  for (size_t i = 1; i <= value.heap->length; i++) {
+    if (i == value.heap->length || value.heap->text[i] == '/') {
+      size_t length = i - start;
+      if (!length || (length == 1 && value.heap->text[start] == '.') ||
+          (length == 2 && value.heap->text[start] == '.' &&
+           value.heap->text[start + 1] == '.')) {
+        return 0;
+      }
+      start = i + 1;
     }
   }
   return 1;

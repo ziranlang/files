@@ -6,6 +6,10 @@
     "text": {
       "source": "text.ts",
       "kind": "library"
+    },
+    "transfer": {
+      "source": "transfer.ts",
+      "kind": "library"
     }
   },
   "dependencies": {

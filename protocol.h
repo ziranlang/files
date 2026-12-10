@@ -2,12 +2,19 @@
 #define ZIRAN_FILES_PROTOCOL_H
 #include "zx/runtime.h"
 
-enum { FILES_OPEN = 1, FILES_SAVE, FILES_POLL, FILES_CANCEL };
+enum {
+  FILES_OPEN = 1,
+  FILES_SAVE,
+  FILES_IMPORT,
+  FILES_EXPORT,
+  FILES_POLL,
+  FILES_CANCEL
+};
 
 typedef struct {
   int op, id;
   size_t limit, length;
-  char *title, *confirm, *cancel, *types[8], *name, *text;
+  char *title, *confirm, *cancel, *types[8], *name, *text, *root, *suggested;
   size_t count;
 } ZxFilesRequest;
 
