@@ -55,6 +55,24 @@ static ZxValue invoke(ZxRuntime *r, ZxValue transport, ZxValue request) {
   return error_result(r, zx_utf8(r, "protocol"));
 }
 
+static ZxValue picker_types(ZxRuntime *r, ZxValue options) {
+  ZxValue types = files_field(r, options, "types");
+  if (types.type != ZX_TABLE) {
+    return types;
+  }
+  /* The Lua bridge preserves tables nested inside a typed record. */
+  ZxValue entries[8];
+  ZxValue length = zx_get(r, types, zx_utf8(r, "length"));
+  if (!files_integer(length, 1, COUNT(entries))) {
+    return zx_void();
+  }
+  size_t count = (size_t)length.number;
+  for (size_t i = 0; i < count; i++) {
+    entries[i] = zx_get(r, types, zx_number(i));
+  }
+  return zx_array(r, entries, count);
+}
+
 static ZxValue start(ZxRuntime *r, const ZxValue *args, size_t count, int save) {
   if (count < 2 || (save && count < 4)) {
     return error_result(r, zx_utf8(r, "request"));
@@ -62,7 +80,7 @@ static ZxValue start(ZxRuntime *r, const ZxValue *args, size_t count, int save) 
   ZxValue title = files_field(r, args[1], "title");
   ZxValue confirm = files_field(r, args[1], "confirm");
   ZxValue cancel = files_field(r, args[1], "cancel");
-  ZxValue types = files_field(r, args[1], "types");
+  ZxValue types = picker_types(r, args[1]);
   if (!files_picker(title, confirm, cancel, types)) {
     return error_result(r, zx_utf8(r, "request"));
   }
