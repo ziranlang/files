@@ -58,6 +58,18 @@ link to its regular target, as the system file chooser presents it.
 
 Treat the picked file, including a link the user chose, as the user's grant.
 
+### FILES-4 A folder or link inside a workspace stops its cleanup
+
+Low severity. `workspace.c`.
+
+Cleanup removes only regular files and refuses folders, links and more than
+1,024 entries. If a program creates one of those in its workspace, close
+reports an error and the folder stays. The next open of that namespace then
+fails while it tries to clear the leftover folder.
+
+Write only regular files into a workspace, by basename. Remove a blocking
+leftover by hand after reading the error.
+
 ## Scope limits
 
 GTK, GIO and the Android Storage Access Framework are reviewed only where this
@@ -67,9 +79,22 @@ user can choose.
 Browser hosts implement text pickers in web.ts and report transfers as
 unsupported.
 
+Workspaces trust the host base folder (`XDG_CACHE_HOME`, `HOME` or the Android
+files folder) and follow links in it. The `ziran`, `files`, namespace and work
+folders created below it refuse links and must be owner-only.
+
 [Reviewed GTK provider](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/gtk.c)
 [Reviewed Android provider](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/Files.java)
 [Reviewed request validation](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/request.h)
 
 The manifest follow-up at `f7dbdc0f8392` verified the description edit.
 All other manifest fields and reviewed source fingerprints matched.
+
+The workspace follow-up at `8ecbfc0a2ff6` reviewed the new workspace entry, its
+C provider and the registration and packaging changes in `client.c`,
+`native.json` and `zx-package.json`. Local Linux checks under
+AddressSanitizer and UndefinedBehaviorSanitizer passed 87 assertions, covering
+crash recovery, a held lease, linked, missing and relative base folders, and a
+link inside the created folders. Source and ZX runs created and removed
+workspaces. On a Pixel 3a, a workspace in a debuggable app's `/data/user/0`
+files folder was owner-only and was removed on close.
