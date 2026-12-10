@@ -18,7 +18,7 @@
     "text.ts": "157c129b342901c0121e13e5a68f8c7aa1092786fdc956aa546255d73ab0c710",
     "transfer.ts": "42d238c4e5eeae454338fc184084291b615f6451e1baebc07304fca68a7fe3b8",
     "web.ts": "faed961e2930afd443e582953561bb3d93a6e3490766f077c0450a0f9be46c47",
-    "zx-package.json": "f122e5093bf877d560371e5f2cbb1c8d1d0492efb08f01028f8b0e8125e33009"
+    "zx-package.json": "bc860c7a535f28c74b7755c0a47e8ce7195e66dd096063630df07e149c237051"
   },
   "status": "reviewed-with-findings",
   "findings": [
@@ -88,5 +88,16 @@
     }
   ],
   "scope": "The typed entries open and save UTF-8 text up to 1 MiB and import or export whole files up to 64 MiB between a system picker and a caller folder. The C client and provider validate picker labels, MIME types, basenames, roots and limits. The GTK provider runs one dialog and one GTask worker at a time, the Android provider uses the Storage Access Framework on one owned thread, and the browser provider handles text only.",
-  "verification": "Local Linux checks drove the GTK chooser on a private display in a host built with AddressSanitizer and UndefinedBehaviorSanitizer. Imports of a gzip Gnumeric file and a zip OpenDocument spreadsheet and an export back out were byte-identical and left no temporary files. An import over a symbolic link replaced the link and left its target unchanged. An export from a symbolic link failed. Oversized imports and exports failed with size and left no output. Cancelling in the dialog and during 60 MB imports left nothing behind. Basenames with .., a relative root and a root with .. were rejected before any dialog. On a private Android 11 x86_64 emulator, an app built with this module imported a Gnumeric file from Downloads into its private folder byte-identical with mode 0600 and no temporary file, exported it through the Storage Access Framework byte-identical, and reported cancelled with no partial file when the picker was dismissed."
+  "verification": "Local Linux checks drove the GTK chooser on a private display in a host built with AddressSanitizer and UndefinedBehaviorSanitizer. Imports of a gzip Gnumeric file and a zip OpenDocument spreadsheet and an export back out were byte-identical and left no temporary files. An import over a symbolic link replaced the link and left its target unchanged. An export from a symbolic link failed. Oversized imports and exports failed with size and left no output. Cancelling in the dialog and during 60 MB imports left nothing behind. Basenames with .., a relative root and a root with .. were rejected before any dialog. On a private Android 11 x86_64 emulator, an app built with this module imported a Gnumeric file from Downloads into its private folder byte-identical with mode 0600 and no temporary file, exported it through the Storage Access Framework byte-identical, and reported cancelled with no partial file when the picker was dismissed.",
+  "follow_up_reviews": [
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Codex-assisted internal review",
+      "source_commit": "f7dbdc0f83926491ab2241eeea006b8be04603aa",
+      "files": [
+        "zx-package.json"
+      ],
+      "scope": "Compared the manifest with the preceding review. The description is the only changed field. All other reviewed source fingerprints matched."
+    }
+  ]
 }

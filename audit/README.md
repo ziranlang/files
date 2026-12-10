@@ -70,3 +70,6 @@ unsupported.
 [Reviewed GTK provider](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/gtk.c)
 [Reviewed Android provider](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/Files.java)
 [Reviewed request validation](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/request.h)
+
+The manifest follow-up at `f7dbdc0f8392` verified the description edit.
+All other manifest fields and reviewed source fingerprints matched.
