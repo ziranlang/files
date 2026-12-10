@@ -112,7 +112,8 @@ static ZxValue start(ZxRuntime *r, const ZxValue *args, size_t count, int save) 
   return invoke(r, args[0], object(r, names, values, fields));
 }
 
-static ZxValue transfer(ZxRuntime *r, const ZxValue *args, size_t count, int export) {
+static ZxValue transfer(ZxRuntime *r, const ZxValue *args, size_t count, int export,
+                        int streaming) {
   if (count < (export ? 6u : 5u)) {
     return error_result(r, zx_utf8(r, "request"));
   }
@@ -123,12 +124,14 @@ static ZxValue transfer(ZxRuntime *r, const ZxValue *args, size_t count, int exp
   ZxValue limit = args[export ? 5 : 4];
   if (!files_picker(title, confirm, cancel, types) || !files_root(args[2]) ||
       !files_basename(args[3]) || (export && !files_basename(args[4])) ||
-      !files_integer(limit, 1, FILES_BINARY_LIMIT)) {
+      !files_integer(limit, 1, streaming ? FILES_STREAM_LIMIT : FILES_BINARY_LIMIT)) {
     return error_result(r, zx_utf8(r, "request"));
   }
   const char *names[] = {"op",   "title", "confirm",  "cancel",   "types",
                          "root", "name",  "maxBytes", "suggested"};
-  const ZxValue values[] = {zx_utf8(r, export ? "export" : "import"),
+  const ZxValue values[] = {zx_utf8(r, export      ? "export"
+                                       : streaming ? "importStream"
+                                                   : "import"),
                             title,
                             confirm,
                             cancel,
@@ -143,13 +146,19 @@ static ZxValue transfer(ZxRuntime *r, const ZxValue *args, size_t count, int exp
 static ZxValue import_file(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                            size_t count) {
   (void)fn;
-  return transfer(r, args, count, 0);
+  return transfer(r, args, count, 0, 0);
+}
+
+static ZxValue import_stream(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                             size_t count) {
+  (void)fn;
+  return transfer(r, args, count, 0, 1);
 }
 
 static ZxValue export_file(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                            size_t count) {
   (void)fn;
-  return transfer(r, args, count, 1);
+  return transfer(r, args, count, 1, 0);
 }
 
 static ZxValue ticket(ZxRuntime *r, const ZxValue *args, size_t count, const char *op) {
@@ -195,6 +204,7 @@ void zx_files_register(ZxRuntime *r, void *host) {
   zx_register_native(r, "files.openText", open_text);
   zx_register_native(r, "files.saveText", save_text);
   zx_register_native(r, "files.importFile", import_file);
+  zx_register_native(r, "files.importStream", import_stream);
   zx_register_native(r, "files.exportFile", export_file);
   zx_register_native(r, "files.poll", poll);
   zx_register_native(r, "files.cancel", cancel);

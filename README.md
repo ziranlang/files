@@ -28,6 +28,11 @@ destination. Native imports sync the temporary file before publishing it.
 Browser imports write to the runtime's memory filesystem; browser exports
 report `unsupported`.
 
+`importStream(picker, root, name, maxBytes)` explicitly permits an import up to
+128 MiB, using the same 64 KiB copy buffers and cancellation contract. Existing
+`importFile` and `exportFile` calls retain their 64 MiB maximum; text limits are
+unchanged. No whole-file array is allocated by the native transfer worker.
+
 One operation is active per runtime. IDs increase and are never reused during
 that runtime. Poll consumes a terminal result once. `cancel(id)` consumes the
 operation immediately and abandons any later result; a worker or system picker
@@ -74,6 +79,21 @@ namespace names the caller's purpose (`habits-import`): 1 to 64 lowercase
 ASCII letters, digits or hyphens, starting with a letter. It is never a path.
 `root()` is an absolute path, `remove` deletes one regular file by basename,
 and `close` removes every file and the folder. A closed workspace has no root.
+
+`open(name, maxBytes)` opens a regular file in the workspace without following
+symbolic links. The explicit limit is from 1 byte to 128 MiB. The returned owned
+`FileReader` offers `size()`, `read(offset, maxBytes)` and idempotent `close()`.
+Reads return at most 64 KiB as byte numbers, return an empty array at EOF and
+reject offsets past EOF. Size changes, modification timestamps and short reads
+invalidate the reader instead of delivering partial data. A reader keeps its
+opened descriptor when the file is renamed, removed or the workspace is closed;
+close each reader when finished. Garbage collection also closes its descriptor.
+The pure C API in `workspace.h` provides the same bounded reads for other modules
+without importing the picker or linking graphical dependencies.
+Native adapters can borrow a reader using `files_reader_from_value` from
+`reader-native.h`. They must retain the source userdata in the runtime for the
+entire borrow and must not dispose it. Explicit close remains observable by all
+adapters as a normal failed read.
 
 The folder is `$XDG_CACHE_HOME/ziran/files/<namespace>/work-XXXXXX` on Linux
 (`~/.cache` when unset), under the app's data folder on Android, and in the

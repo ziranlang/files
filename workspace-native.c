@@ -1,4 +1,6 @@
 #include "workspace.h"
+#include "reader-native.h"
+#include "request.h"
 #include "zx/runtime.h"
 
 #include <stdio.h>
@@ -10,6 +12,16 @@ static void finalize_workspace(void *data) {
 }
 
 static const ZxClass workspace_class = {"FileWorkspace", finalize_workspace, NULL};
+
+static void finalize_reader(void *data) {
+  files_reader_dispose(data);
+}
+
+static const ZxClass reader_class = {"FileReader", finalize_reader, NULL};
+
+FilesReader *files_reader_from_value(ZxValue value) {
+  return zx_userdata_data(value, &reader_class);
+}
 
 static _Noreturn void fail(ZxRuntime *r, const char *message) {
   char text[256];
@@ -66,6 +78,80 @@ static void method(ZxRuntime *r, ZxValue methods, const char *name, ZxNative val
   zx_set(r, methods, zx_utf8(r, name), zx_native_closure(r, value, NULL, 0));
 }
 
+static FilesReader *get_reader(const ZxValue *args, size_t count) {
+  return zx_check_userdata(args, count, 0, &reader_class, "files.reader");
+}
+
+static ZxValue reader_size(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  (void)self;
+  size_t size;
+  char error[192];
+  if (!files_reader_size(get_reader(args, count), &size, error, sizeof error)) {
+    fail(r, error);
+  }
+  return zx_number((double)size);
+}
+
+static ZxValue reader_read(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  (void)self;
+  FilesReader *reader = get_reader(args, count);
+  if (count < 3 || !files_integer(args[1], 0, FILES_READER_LIMIT) ||
+      !files_integer(args[2], 1, FILES_READER_CHUNK)) {
+    fail(r, "invalid reader offset or chunk size");
+  }
+  size_t capacity = (size_t)args[2].number;
+  unsigned char *bytes = malloc(capacity);
+  if (!bytes) {
+    fail(r, "out of memory");
+  }
+  size_t length;
+  char error[192];
+  if (!files_reader_read(reader, (size_t)args[1].number, bytes, capacity, &length,
+                         error, sizeof error)) {
+    free(bytes);
+    fail(r, error);
+  }
+  ZxValue result = zx_array(r, NULL, 0);
+  for (size_t i = 0; i < length; i++) {
+    zx_set(r, result, zx_number((double)i), zx_number(bytes[i]));
+  }
+  free(bytes);
+  return result;
+}
+
+static ZxValue reader_close(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                            size_t count) {
+  (void)r;
+  (void)self;
+  files_reader_close(get_reader(args, count));
+  return zx_void();
+}
+
+static ZxValue open_reader(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  (void)self;
+  FilesWorkspace *workspace = get_workspace(args, count);
+  if (count < 3 || !files_basename(args[1]) ||
+      !files_integer(args[2], 1, FILES_READER_LIMIT)) {
+    fail(r, "invalid reader basename or file limit");
+  }
+  char *name = zx_to_utf8(r, args[1]);
+  char error[192];
+  FilesReader *reader = files_workspace_open_reader(
+      workspace, name, (size_t)args[2].number, error, sizeof error);
+  free(name);
+  if (!reader) {
+    fail(r, error);
+  }
+  ZxValue methods = zx_object(r, NULL, NULL, 0);
+  method(r, methods, "size", reader_size);
+  method(r, methods, "read", reader_read);
+  method(r, methods, "close", reader_close);
+  return zx_userdata(r, &reader_class, reader, methods);
+}
+
 static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
                               size_t count) {
   (void)self;
@@ -86,6 +172,7 @@ static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
   }
   ZxValue methods = zx_object(r, NULL, NULL, 0);
   method(r, methods, "root", root);
+  method(r, methods, "open", open_reader);
   method(r, methods, "remove", remove_file);
   method(r, methods, "close", close_workspace);
   return zx_userdata(r, &workspace_class, workspace, methods);

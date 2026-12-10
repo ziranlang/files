@@ -30,13 +30,14 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   }
   ZxValue request = files_field(r, parsed, "value");
   ZxValue op = files_field(r, request, "op");
-  q->op = files_word(op, "open")     ? FILES_OPEN
-          : files_word(op, "save")   ? FILES_SAVE
-          : files_word(op, "import") ? FILES_IMPORT
-          : files_word(op, "export") ? FILES_EXPORT
-          : files_word(op, "poll")   ? FILES_POLL
-          : files_word(op, "cancel") ? FILES_CANCEL
-                                     : 0;
+  q->op = files_word(op, "open")           ? FILES_OPEN
+          : files_word(op, "save")         ? FILES_SAVE
+          : files_word(op, "import")       ? FILES_IMPORT
+          : files_word(op, "importStream") ? FILES_IMPORT
+          : files_word(op, "export")       ? FILES_EXPORT
+          : files_word(op, "poll")         ? FILES_POLL
+          : files_word(op, "cancel")       ? FILES_CANCEL
+                                           : 0;
   if (!q->op) {
     return 0;
   }
@@ -60,7 +61,9 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
     ZxValue root = files_field(r, request, "root");
     ZxValue name = files_field(r, request, "name");
     ZxValue suggested = files_field(r, request, "suggested");
-    if (!files_integer(limit, 1, FILES_BINARY_LIMIT) || !files_root(root) ||
+    long ceiling =
+        files_word(op, "importStream") ? FILES_STREAM_LIMIT : FILES_BINARY_LIMIT;
+    if (!files_integer(limit, 1, ceiling) || !files_root(root) ||
         !files_basename(name) ||
         (q->op == FILES_EXPORT && !files_basename(suggested))) {
       return 0;

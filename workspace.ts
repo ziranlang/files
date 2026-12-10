@@ -1,7 +1,15 @@
 import { native } from "ziran";
 
+/** An owned regular file; read returns at most 64 KiB, or [] at EOF. */
+export interface FileReader {
+  size: () => number;
+  read: (offset: number, maxBytes: number) => number[];
+  close: () => void;
+}
+
 export interface Workspace {
   root: () => string;
+  open: (name: string, maxBytes: number) => FileReader;
   remove: (name: string) => void;
   close: () => void;
 }

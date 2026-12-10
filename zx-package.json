@@ -29,6 +29,7 @@
       "protocol.h",
       "request.h",
       "workspace.h",
+      "reader-native.h",
       "web-transfer.c"
     ],
     "native": "native.json"

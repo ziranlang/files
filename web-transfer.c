@@ -112,11 +112,10 @@ static ZxValue abort_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_void();
 }
 
-static ZxValue open_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                           size_t count) {
-  (void)self;
+static ZxValue create_writer(ZxRuntime *r, const ZxValue *args, size_t count,
+                             size_t ceiling) {
   if (count < 3 || !files_root(args[0]) || !files_basename(args[1]) ||
-      !files_integer(args[2], 1, FILES_BINARY_LIMIT)) {
+      !files_integer(args[2], 1, (long)ceiling)) {
     fail(r, NULL, "request");
   }
   ImportWriter *writer = calloc(1, sizeof *writer);
@@ -160,6 +159,19 @@ static ZxValue open_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_userdata(r, &writer_class, writer, methods);
 }
 
+static ZxValue open_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  (void)self;
+  return create_writer(r, args, count, FILES_BINARY_LIMIT);
+}
+
+static ZxValue open_stream_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                  size_t count) {
+  (void)self;
+  return create_writer(r, args, count, FILES_STREAM_LIMIT);
+}
+
 void zx_files_web_transfer_register(ZxRuntime *r) {
   zx_register_native(r, "files.importWriter", open_writer);
+  zx_register_native(r, "files.importStreamWriter", open_stream_writer);
 }

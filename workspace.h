@@ -4,6 +4,10 @@
 #include <stddef.h>
 
 typedef struct FilesWorkspace FilesWorkspace;
+typedef struct FilesReader FilesReader;
+
+#define FILES_READER_LIMIT 134217728
+#define FILES_READER_CHUNK 65536
 
 FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
                                      size_t error_size);
@@ -12,5 +16,16 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
                            size_t error_size);
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size);
 void files_workspace_dispose(FilesWorkspace *workspace);
+
+/* Readers own a regular-file descriptor, not the workspace or a path.
+ * Serialize access to each reader, including close and disposal. */
+FilesReader *files_workspace_open_reader(FilesWorkspace *workspace, const char *name,
+                                         size_t limit, char *error, size_t error_size);
+int files_reader_size(FilesReader *reader, size_t *size, char *error,
+                      size_t error_size);
+int files_reader_read(FilesReader *reader, size_t offset, unsigned char *bytes,
+                      size_t capacity, size_t *length, char *error, size_t error_size);
+void files_reader_close(FilesReader *reader);
+void files_reader_dispose(FilesReader *reader);
 
 #endif

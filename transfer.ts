@@ -12,6 +12,13 @@ const importing = native("files.importFile") as (
   name: string,
   maxBytes: number
 ) => Result;
+const streaming = native("files.importStream") as (
+  provider: Provider,
+  options: Picker,
+  root: string,
+  name: string,
+  maxBytes: number
+) => Result;
 const exporting = native("files.exportFile") as (
   provider: Provider,
   options: Picker,
@@ -40,6 +47,16 @@ export function exportFile(
   maxBytes: number
 ): Result {
   return exporting(provider, options, root, name, suggested, maxBytes);
+}
+
+/** Explicit bounded streaming import for files up to 128 MiB. */
+export function importStream(
+  options: Picker,
+  root: string,
+  name: string,
+  maxBytes: number
+): Result {
+  return streaming(provider, options, root, name, maxBytes);
 }
 
 export function poll(id: number): Result {

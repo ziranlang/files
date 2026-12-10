@@ -20,6 +20,11 @@ struct FilesWorkspace {
   char leaf[12];
 };
 
+struct FilesReader {
+  int file;
+  struct stat original;
+};
+
 static int failure(char *error, size_t size, const char *message) {
   if (size) {
     snprintf(error, size, "%s", message);
@@ -393,4 +398,110 @@ void files_workspace_dispose(FilesWorkspace *workspace) {
     close(workspace->parent);
   }
   free(workspace);
+}
+
+FilesReader *files_workspace_open_reader(FilesWorkspace *workspace, const char *name,
+                                         size_t limit, char *error, size_t error_size) {
+  if (!workspace || workspace->directory < 0 || !basename_valid(name) || !limit ||
+      limit > FILES_READER_LIMIT) {
+    failure(error, error_size, "closed workspace or invalid reader request");
+    return NULL;
+  }
+  /* O_NONBLOCK keeps a hostile FIFO from blocking before fstat rejects it. */
+  int file = openat(workspace->directory, name,
+                    O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+  struct stat information;
+  if (file < 0 || fstat(file, &information) != 0 || !S_ISREG(information.st_mode) ||
+      information.st_size < 0 || (unsigned long long)information.st_size > limit) {
+    if (file >= 0) {
+      close(file);
+    }
+    failure(error, error_size, "reader requires a regular file within its limit");
+    return NULL;
+  }
+  FilesReader *reader = malloc(sizeof *reader);
+  if (!reader) {
+    close(file);
+    failure(error, error_size, "out of memory");
+    return NULL;
+  }
+  reader->file = file;
+  reader->original = information;
+  return reader;
+}
+
+void files_reader_close(FilesReader *reader) {
+  if (reader && reader->file >= 0) {
+    close(reader->file);
+    reader->file = -1;
+  }
+}
+
+static int reader_unchanged(FilesReader *reader, char *error, size_t error_size) {
+  if (!reader || reader->file < 0) {
+    return failure(error, error_size, "reader is closed");
+  }
+  struct stat current;
+  if (fstat(reader->file, &current) != 0 ||
+      current.st_size != reader->original.st_size ||
+      current.st_mtim.tv_sec != reader->original.st_mtim.tv_sec ||
+      current.st_mtim.tv_nsec != reader->original.st_mtim.tv_nsec) {
+    files_reader_close(reader);
+    return failure(error, error_size, "reader file changed");
+  }
+  return 1;
+}
+
+int files_reader_size(FilesReader *reader, size_t *size, char *error,
+                      size_t error_size) {
+  if (!size) {
+    return failure(error, error_size, "invalid reader size output");
+  }
+  *size = 0;
+  if (!reader_unchanged(reader, error, error_size)) {
+    return 0;
+  }
+  *size = (size_t)reader->original.st_size;
+  return 1;
+}
+
+int files_reader_read(FilesReader *reader, size_t offset, unsigned char *bytes,
+                      size_t capacity, size_t *length, char *error, size_t error_size) {
+  if (length) {
+    *length = 0;
+  }
+  if (!bytes || !length || !capacity || capacity > FILES_READER_CHUNK) {
+    return failure(error, error_size, "invalid reader buffer");
+  }
+  size_t size;
+  if (!files_reader_size(reader, &size, error, error_size)) {
+    return 0;
+  }
+  if (offset > size) {
+    return failure(error, error_size, "reader offset is past end of file");
+  }
+  size_t wanted = size - offset < capacity ? size - offset : capacity;
+  size_t copied = 0;
+  while (copied < wanted) {
+    ssize_t count =
+        pread(reader->file, bytes + copied, wanted - copied, (off_t)(offset + copied));
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count <= 0) {
+      files_reader_close(reader);
+      return failure(error, error_size, "cannot read complete file chunk");
+    }
+    copied += (size_t)count;
+  }
+  if (!reader_unchanged(reader, error, error_size)) {
+    return 0;
+  }
+  *length = wanted;
+  return 1;
+}
+
+void files_reader_dispose(FilesReader *reader) {
+  files_reader_close(reader);
+  free(reader);
 }

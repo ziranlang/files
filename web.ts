@@ -50,7 +50,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     ) {
       return false;
     }
-    if (q.op === "import") {
+    if (q.op === "import" || q.op === "importStream") {
       return (
         basename(q.name) &&
         text(q.root, 4096) &&
@@ -62,7 +62,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
           .every((part: string) => !!part && part !== "." && part !== "..") &&
         Number.isInteger(q.maxBytes) &&
         q.maxBytes >= 1 &&
-        q.maxBytes <= 67108864
+        q.maxBytes <= (q.op === "importStream" ? 134217728 : 67108864)
       );
     }
     return q.op === "open"
@@ -126,12 +126,12 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
               settle(t, error("size"));
               return;
             }
-            if (q.op === "import") {
-              const writer: ImportWriter = host!.native("files.importWriter")(
-                q.root,
-                q.name,
-                q.maxBytes
-              );
+            if (q.op === "import" || q.op === "importStream") {
+              const writer: ImportWriter = host!.native(
+                q.op === "importStream"
+                  ? "files.importStreamWriter"
+                  : "files.importWriter"
+              )(q.root, q.name, q.maxBytes);
               t.importer = writer;
               for (let offset = 0; offset < file.size; offset += 65536) {
                 const end = Math.min(offset + 65536, file.size);
@@ -224,14 +224,19 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         result = error("closed");
       } else if (q?.op === "export") {
         result = error("unsupported");
-      } else if (q?.op === "open" || q?.op === "save" || q?.op === "import") {
+      } else if (
+        q?.op === "open" ||
+        q?.op === "save" ||
+        q?.op === "import" ||
+        q?.op === "importStream"
+      ) {
         if (!valid(q)) {
           result = error("request");
         } else if (job) {
           result = error("busy");
         } else if (next === 2147483647) {
           result = error("capacity");
-        } else if (q.op === "import" && !host) {
+        } else if ((q.op === "import" || q.op === "importStream") && !host) {
           result = error("unavailable");
         } else if (
           typeof pick !== "function" &&
@@ -242,7 +247,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         } else {
           const t: Job = { id: ++next, cancelled: false };
           job = t;
-          if (q.op === "import") {
+          if (q.op === "import" || q.op === "importStream") {
             open(q, t);
           } else if (typeof pick === "function") {
             void editor(q, t);

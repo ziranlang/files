@@ -110,7 +110,7 @@ public final class Files {
                 throw new java.io.IOException("Invalid document name");
             String contents = "";
             String op = job.query.getString("op");
-            if (op.equals("import")) {
+            if (op.equals("import") || op.equals("importStream")) {
                 String failure = importDocument(job, uri);
                 if (failure != null) {
                     complete(job, error(failure));
@@ -349,7 +349,7 @@ public final class Files {
             JSONObject query = new JSONObject(request);
             String op = query.getString("op");
             if (op.equals("open") || op.equals("save") || op.equals("import")
-                || op.equals("export")) {
+                || op.equals("importStream") || op.equals("export")) {
                 Activity attached = window.get();
                 if (!(attached instanceof ResultHost) || attached.isFinishing())
                     return error("unavailable").toString();
