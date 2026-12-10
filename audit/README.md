@@ -16,8 +16,12 @@ byte-identical and left no temporary files. An import over a symbolic link
 replaced the link and left its target unchanged. An export from a symbolic link
 failed. Oversized imports and exports failed with size and left no output.
 Cancelling in the dialog and during 60 MB imports left nothing behind. Basenames
-with .., a relative root and a root with .. were rejected before any dialog. The
-Android provider compiled against API 36.1.
+with .., a relative root and a root with .. were rejected before any dialog. On
+a private Android 11 x86_64 emulator, an app built with this module imported a
+Gnumeric file from Downloads into its private folder byte-identical with mode
+0600 and no temporary file, exported it through the Storage Access Framework
+byte-identical, and reported cancelled with no partial file when the picker was
+dismissed.
 
 ## Open findings
 
