@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "module": "files",
+  "audit_kind": "source-review",
+  "reviewer": "Claude-assisted internal review",
+  "reviewed_at": "2026-12-10",
+  "source_commit": "05b754336b41efc288521c1ddf9d1b1b78733453",
+  "source_files": {
+    "Files.java": "a2dc3867af426a4ac0adb5b9b3f38c0e17b6b7d2d104cf99100c0f60dcdc3b60",
+    "android.c": "dc78185437fd729edf89ad6aa2b8d2d172a6d26c062d55744ded94f2cafd2d30",
+    "client.c": "90ad638cc279d5c9737b8fb5c51acda8b5110b3a3a1da5169ee77c1ba0cb4251",
+    "gtk.c": "21dbf1db04d5a84456c0c166573d861d6ecea159bcc3ee183f0894917735c2ee",
+    "native.json": "8d267e38b1ba778926ae497d0e46336f74a0e093a86ac789d708aa7cb3f737de",
+    "protocol.c": "65f95d369b872107a53fade004b9b4b4efdf5c45fab39ea1457ed5ddf603e800",
+    "protocol.h": "f1e3d3604198e998e7daa64e82a1526a56b9c26a056ce4a7df25acdfa1c326be",
+    "request.h": "e68d512dd0dd36f13eafcc6d110d5bf4d0f896da032b8bfd94fad3aba421f384",
+    "service.json": "b8bdb1d2b52288c27c6aa408e5f75b1c2959fc5ccd9862a03b48eefc2772251a",
+    "text.ts": "157c129b342901c0121e13e5a68f8c7aa1092786fdc956aa546255d73ab0c710",
+    "transfer.ts": "42d238c4e5eeae454338fc184084291b615f6451e1baebc07304fca68a7fe3b8",
+    "web.ts": "faed961e2930afd443e582953561bb3d93a6e3490766f077c0450a0f9be46c47",
+    "zx-package.json": "f122e5093bf877d560371e5f2cbb1c8d1d0492efb08f01028f8b0e8125e33009"
+  },
+  "status": "reviewed-with-findings",
+  "findings": [
+    {
+      "id": "FILES-1",
+      "severity": "medium",
+      "status": "open",
+      "title": "Transfer confinement depends on the caller's root",
+      "files": [
+        "client.c",
+        "protocol.c",
+        "request.h",
+        "gtk.c",
+        "Files.java"
+      ],
+      "evidence": "Import and export accept any absolute root without . or .. components and a basename. The provider confines the file to that root with openat, O_NOFOLLOW and renameat, but it cannot tell whether the root is the caller's private folder. A host that passes a guest-chosen root lets that guest read or replace files there through the user's picker choice.",
+      "recommendation": "Hosts derive the root from their own private storage and never take it from a guest request."
+    },
+    {
+      "id": "FILES-2",
+      "severity": "low",
+      "status": "open",
+      "title": "Android exports rely on the document provider to delete partial output",
+      "files": [
+        "Files.java"
+      ],
+      "evidence": "A cancelled or failed export deletes the created document through DocumentsContract.deleteDocument. A provider that does not support deletion keeps the partly written document.",
+      "recommendation": "Report an export as finished only after it succeeds, and tell users that a cancelled export to such a provider may leave a partial file."
+    },
+    {
+      "id": "FILES-3",
+      "severity": "low",
+      "status": "open",
+      "title": "The picker can choose a symbolic link as an import source",
+      "files": [
+        "gtk.c",
+        "Files.java"
+      ],
+      "evidence": "The import source is the file the user picked. GIO follows a chosen symbolic link to its regular target, as the system file chooser presents it.",
+      "recommendation": "Treat the picked file, including a link the user chose, as the user's grant."
+    }
+  ],
+  "limitations": [
+    "GTK, GIO and the Android Storage Access Framework are reviewed only where this module calls them. Their dialogs and document providers decide which locations a user can choose.",
+    "Browser hosts implement text pickers in web.ts and report transfers as unsupported."
+  ],
+  "quantum": {
+    "classification": "not-applicable",
+    "algorithms": [],
+    "notes": "The module moves user-chosen files and text. It performs no cryptography."
+  },
+  "references": [
+    {
+      "title": "Reviewed GTK provider",
+      "url": "https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/gtk.c",
+      "accessed_at": "2026-12-10"
+    },
+    {
+      "title": "Reviewed Android provider",
+      "url": "https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/Files.java",
+      "accessed_at": "2026-12-10"
+    },
+    {
+      "title": "Reviewed request validation",
+      "url": "https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/request.h",
+      "accessed_at": "2026-12-10"
+    }
+  ],
+  "scope": "The typed entries open and save UTF-8 text up to 1 MiB and import or export whole files up to 64 MiB between a system picker and a caller folder. The C client and provider validate picker labels, MIME types, basenames, roots and limits. The GTK provider runs one dialog and one GTask worker at a time, the Android provider uses the Storage Access Framework on one owned thread, and the browser provider handles text only.",
+  "verification": "Local Linux checks drove the GTK chooser on a private display in a host built with AddressSanitizer and UndefinedBehaviorSanitizer. Imports of a gzip Gnumeric file and a zip OpenDocument spreadsheet and an export back out were byte-identical and left no temporary files. An import over a symbolic link replaced the link and left its target unchanged. An export from a symbolic link failed. Oversized imports and exports failed with size and left no output. Cancelling in the dialog and during 60 MB imports left nothing behind. Basenames with .., a relative root and a root with .. were rejected before any dialog. The Android provider compiled against API 36.1."
+}

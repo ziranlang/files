@@ -1,0 +1,68 @@
+# Files source review
+
+Internal source review dated 2026-12-10 at `05b7543`.
+
+The typed entries open and save UTF-8 text up to 1 MiB and import or export
+whole files up to 64 MiB between a system picker and a caller folder. The C
+client and provider validate picker labels, MIME types, basenames, roots and
+limits. The GTK provider runs one dialog and one GTask worker at a time, the
+Android provider uses the Storage Access Framework on one owned thread, and the
+browser provider handles text only.
+
+Local Linux checks drove the GTK chooser on a private display in a host built
+with AddressSanitizer and UndefinedBehaviorSanitizer. Imports of a gzip Gnumeric
+file and a zip OpenDocument spreadsheet and an export back out were
+byte-identical and left no temporary files. An import over a symbolic link
+replaced the link and left its target unchanged. An export from a symbolic link
+failed. Oversized imports and exports failed with size and left no output.
+Cancelling in the dialog and during 60 MB imports left nothing behind. Basenames
+with .., a relative root and a root with .. were rejected before any dialog. The
+Android provider compiled against API 36.1.
+
+## Open findings
+
+### FILES-1 Transfer confinement depends on the caller's root
+
+Medium severity. `client.c`, `protocol.c`, `request.h`, `gtk.c`, `Files.java`.
+
+Import and export accept any absolute root without . or .. components and a
+basename. The provider confines the file to that root with openat, O_NOFOLLOW
+and renameat, but it cannot tell whether the root is the caller's private
+folder. A host that passes a guest-chosen root lets that guest read or replace
+files there through the user's picker choice.
+
+Hosts derive the root from their own private storage and never take it from a
+guest request.
+
+### FILES-2 Android exports rely on the document provider to delete partial output
+
+Low severity. `Files.java`.
+
+A cancelled or failed export deletes the created document through
+DocumentsContract.deleteDocument. A provider that does not support deletion
+keeps the partly written document.
+
+Report an export as finished only after it succeeds, and tell users that a
+cancelled export to such a provider may leave a partial file.
+
+### FILES-3 The picker can choose a symbolic link as an import source
+
+Low severity. `gtk.c`, `Files.java`.
+
+The import source is the file the user picked. GIO follows a chosen symbolic
+link to its regular target, as the system file chooser presents it.
+
+Treat the picked file, including a link the user chose, as the user's grant.
+
+## Scope limits
+
+GTK, GIO and the Android Storage Access Framework are reviewed only where this
+module calls them. Their dialogs and document providers decide which locations a
+user can choose.
+
+Browser hosts implement text pickers in web.ts and report transfers as
+unsupported.
+
+[Reviewed GTK provider](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/gtk.c)
+[Reviewed Android provider](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/Files.java)
+[Reviewed request validation](https://git.waozi.xyz/ziran/files/src/commit/05b754336b41efc288521c1ddf9d1b1b78733453/request.h)
