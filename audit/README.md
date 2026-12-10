@@ -98,3 +98,7 @@ crash recovery, a held lease, linked, missing and relative base folders, and a
 link inside the created folders. Source and ZX runs created and removed
 workspaces. On a Pixel 3a, a workspace in a debuggable app's `/data/user/0`
 files folder was owner-only and was removed on close.
+
+The browser follow-up at `037ecec3d75f` limits stale cleanup to native hosts so
+browser builds compile without an unused function. Browser, Android and Linux
+compiles were warning-free and the Linux sanitizer checks passed again.

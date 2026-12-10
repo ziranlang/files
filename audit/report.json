@@ -19,7 +19,7 @@
     "transfer.ts": "42d238c4e5eeae454338fc184084291b615f6451e1baebc07304fca68a7fe3b8",
     "web.ts": "2ff380cdc4abde6e8d209511d0234aa302cee2a098ee30477888bcbd8d315c99",
     "workspace-native.c": "29563a91789ed1021a6b5908b13363a5cb672d4bbd43c471dee738f48f336223",
-    "workspace.c": "2130b8641912696eea1b7e6f8c6cbd6a06281d6014ffd0cdd90031c73d404087",
+    "workspace.c": "2b62785de247bd6209c8a38564b0d4b5cdcd03f55acac984a8e50a626566d733",
     "workspace.h": "2afb5b8e5c424699664a72e12a449a3a18f2b98ee02aa7561d582fb61d37b8af",
     "workspace.ts": "5c56ac6d132df9e8a7f5142e06eec710eb729e3130aa8ec1117dd25e3cba2882",
     "zx-package.json": "8779e69465a6ba64b3516092069f8ecacb3e8ab0bb2892f90a61a4784cc1e61e"
@@ -157,6 +157,15 @@
         "workspace.ts"
       ],
       "scope": "Reviewed the new workspace entry and its C provider: namespace and basename validation, owner-only folder creation with O_NOFOLLOW below the host base folder, the per-workspace flock lease, stale-folder recovery that keeps leased folders, cleanup bounds, and the ZX userdata binding. Local Linux checks under AddressSanitizer and UndefinedBehaviorSanitizer passed 87 assertions, including crash recovery, a held lease, a linked base, a missing base, a relative base and a link inside the created folders. Source and ZX runs created and removed workspaces. On a Pixel 3a, a workspace under a debuggable app's /data/user/0 files folder was owner-only and was removed on close. client.c, native.json and zx-package.json changed only to register and package the entry; their other content matched the prior review."
+    },
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Claude-assisted internal review",
+      "source_commit": "037ecec3d75ffeda1d6fc6629cd78c48d2bd1e12",
+      "files": [
+        "workspace.c"
+      ],
+      "scope": "Compared workspace.c with the preceding review. The browser build now compiles only its no-op stale cleanup, and the native leaf check and cleanup are unchanged. Browser, Android and Linux compiles were warning-free, and the 87 Linux sanitizer assertions passed again."
     }
   ]
 }
