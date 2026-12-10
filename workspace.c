@@ -443,14 +443,14 @@ static int reader_unchanged(FilesReader *reader, char *error, size_t error_size)
   return 1;
 }
 
-FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_size) {
+#ifndef __ANDROID__
+static
+#endif
+    int
+    files_reader_duplicate_descriptor(FilesReader *reader, char *error,
+                                      size_t error_size) {
   if (!reader_unchanged(reader, error, error_size)) {
-    return NULL;
-  }
-  FilesReader *copy = malloc(sizeof *copy);
-  if (!copy) {
-    failure(error, error_size, "out of memory");
-    return NULL;
+    return -1;
   }
 #ifdef __EMSCRIPTEN__
   int descriptor = dup(reader->file);
@@ -458,8 +458,20 @@ FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_s
   int descriptor = fcntl(reader->file, F_DUPFD_CLOEXEC, 0);
 #endif
   if (descriptor < 0) {
-    free(copy);
     failure(error, error_size, "cannot duplicate reader descriptor");
+  }
+  return descriptor;
+}
+
+FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_size) {
+  int descriptor = files_reader_duplicate_descriptor(reader, error, error_size);
+  if (descriptor < 0) {
+    return NULL;
+  }
+  FilesReader *copy = malloc(sizeof *copy);
+  if (!copy) {
+    close(descriptor);
+    failure(error, error_size, "out of memory");
     return NULL;
   }
   *copy = (FilesReader){descriptor, reader->original};
