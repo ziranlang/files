@@ -1,5 +1,8 @@
 {
   "register": "zx_files_register",
-  "sources": ["client.c", "workspace.c", "workspace-native.c", "writer.c", "writer-native.c"],
-  "web": { "sources": ["web-transfer.c"] }
+  "sources": ["client.c", "workspace-native.c", "writer-native.c"],
+  "native": { "sources": ["workspace.c", "writer.c"] },
+  "android": { "sources": ["workspace.c", "writer.c"] },
+  "windows": { "sources": ["workspace-windows.c", "writer-windows.c"] },
+  "web": { "sources": ["workspace.c", "writer.c", "web-transfer.c"] }
 }

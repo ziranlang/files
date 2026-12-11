@@ -118,13 +118,36 @@ static inline int files_basename(ZxValue value) {
 }
 
 static inline int files_root(ZxValue value) {
-  if (!files_text(value, FILES_PATH_LIMIT, 0) || value.heap->length < 2 ||
-      value.heap->text[0] != '/') {
+  if (!files_text(value, FILES_PATH_LIMIT, 0) || value.heap->length < 2) {
     return 0;
   }
+  const uint16_t *path = value.heap->text;
   size_t start = 1;
-  for (size_t i = 1; i <= value.heap->length; i++) {
-    if (i == value.heap->length || value.heap->text[i] == '/') {
+#ifdef _WIN32
+  unsigned drive = path[0] | 32;
+  if (value.heap->length >= 3 && drive >= 'a' && drive <= 'z' && path[1] == ':' &&
+      path[2] == '/') {
+    start = 3;
+  } else if (path[0] == '/' && path[1] == '/') {
+    start = 2;
+  } else {
+    return 0;
+  }
+  if (start == 3 && value.heap->length == 3) {
+    return 1;
+  }
+#else
+  if (path[0] != '/') {
+    return 0;
+  }
+#endif
+  for (size_t i = start; i <= value.heap->length; i++) {
+#ifdef _WIN32
+    if (i < value.heap->length && (path[i] == ':' || path[i] == '\\')) {
+      return 0;
+    }
+#endif
+    if (i == value.heap->length || path[i] == '/') {
       size_t length = i - start;
       if (!length || (length == 1 && value.heap->text[start] == '.') ||
           (length == 2 && value.heap->text[start] == '.' &&
