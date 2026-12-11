@@ -1,4 +1,5 @@
 import { native } from "ziran";
+import { zx_files_workspace } from "./workspace-client.c";
 
 /** An owned regular file; read returns at most 64 KiB, or [] at EOF. */
 export interface FileReader {
@@ -22,5 +23,11 @@ export interface Workspace {
   close: () => void;
 }
 
+function openWorkspace(namespace: string): unknown {
+  const open = native("files.workspace") as (name: string) => unknown;
+  return open(namespace);
+}
+
 /** Creates temporary private files owned by this host and logical namespace. */
-export const workspace: (namespace: string) => Workspace = native("files.workspace");
+export const workspace: (namespace: string) => Workspace = (namespace: string) =>
+  zx_files_workspace(openWorkspace, namespace) as Workspace;

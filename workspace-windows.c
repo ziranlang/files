@@ -1,3 +1,10 @@
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000002
+#endif
+
 #include "workspace.h"
 #include "path.h"
 #include "platform/windows/host.h"
@@ -24,18 +31,6 @@ static int failure(char *error, size_t size, const char *message) {
     snprintf(error, size, "%s", message);
   }
   return 0;
-}
-
-static int namespace_valid(const char *name) {
-  if (!name || *name < 'a' || *name > 'z' || strlen(name) > 64) {
-    return 0;
-  }
-  for (const char *c = name + 1; *c; c++) {
-    if (!(*c == '-' || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9'))) {
-      return 0;
-    }
-  }
-  return 1;
 }
 
 static int item_valid(const char *name) {
@@ -95,6 +90,15 @@ static int directory_next(DirectoryItems *items, WCHAR name[MAX_PATH],
   return 1;
 }
 
+/* A reader can outlive both remove() and close(). Unlink the name when
+ * this handle closes so surviving readers do not pin the workspace directory. */
+static int unlink_file(HANDLE file) {
+  FILE_DISPOSITION_INFO_EX disposition = {
+      .Flags = FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
+  return SetFileInformationByHandle(file, FileDispositionInfoEx, &disposition,
+                                    sizeof disposition) != 0;
+}
+
 static int clear_workspace(HANDLE directory, HANDLE lease) {
   DirectoryItems items = {.directory = directory};
   WCHAR name[MAX_PATH];
@@ -120,7 +124,7 @@ static int clear_workspace(HANDLE directory, HANDLE lease) {
       }
       return 0;
     }
-    int removed = zx_windows_remove_handle(file);
+    int removed = unlink_file(file);
     CloseHandle(file);
     if (!removed) {
       return 0;
@@ -171,7 +175,7 @@ static int remove_stale(HANDLE parent) {
 
 FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
                                      size_t error_size) {
-  if (!namespace_valid(namespace_name)) {
+  if (!files_namespace_valid(namespace_name)) {
     failure(error, error_size, "invalid workspace namespace");
     return NULL;
   }
@@ -247,7 +251,7 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
     return GetLastError() == ERROR_FILE_NOT_FOUND ||
            failure(error, error_size, "cannot remove workspace file");
   }
-  int removed = zx_windows_remove_handle(file);
+  int removed = unlink_file(file);
   CloseHandle(file);
   return removed || failure(error, error_size, "cannot remove workspace file");
 }

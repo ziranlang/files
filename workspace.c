@@ -33,24 +33,6 @@ static int failure(char *error, size_t size, const char *message) {
   return 0;
 }
 
-static int namespace_valid(const char *name) {
-  if (!name) {
-    return 0;
-  }
-  size_t length = strlen(name);
-  if (!length || length > 64 || name[0] < 'a' || name[0] > 'z') {
-    return 0;
-  }
-  for (size_t index = 1; index < length; index++) {
-    char value = name[index];
-    if (!((value >= 'a' && value <= 'z') || (value >= '0' && value <= '9') ||
-          value == '-')) {
-      return 0;
-    }
-  }
-  return 1;
-}
-
 static int lease(int descriptor, int operation) {
 #ifdef __EMSCRIPTEN__
   /* Each browser instance has its own ephemeral filesystem. There are no
@@ -254,7 +236,7 @@ static int remove_stale(int parent, char *error, size_t error_size) {
 
 FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
                                      size_t error_size) {
-  if (!namespace_valid(namespace_name)) {
+  if (!files_namespace_valid(namespace_name)) {
     failure(error, error_size, "invalid workspace namespace");
     return NULL;
   }

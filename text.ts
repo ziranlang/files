@@ -1,4 +1,10 @@
-import { native, service } from "ziran";
+import { service } from "ziran";
+import {
+  zx_files_open_text,
+  zx_files_save_text,
+  zx_files_poll,
+  zx_files_cancel
+} from "./client.c";
 
 export interface Picker {
   title: string;
@@ -14,34 +20,20 @@ export type Result =
   | { state: "cancelled" }
   | { state: "error"; error: string };
 
-type Provider = (request: string) => string | undefined;
 const provider = service("files");
-const open = native("files.openText") as (
-  provider: Provider,
-  options: Picker,
-  maxBytes?: number
-) => Result;
-const save = native("files.saveText") as (
-  provider: Provider,
-  options: Picker,
-  name: string,
-  text: string
-) => Result;
-const status = native("files.poll") as (provider: Provider, id: number) => Result;
-const stop = native("files.cancel") as (provider: Provider, id: number) => Result;
 
 export function openText(options: Picker, maxBytes?: number): Result {
-  return open(provider, options, maxBytes);
+  return zx_files_open_text(provider, options, maxBytes) as Result;
 }
 
 export function saveText(options: Picker, name: string, text: string): Result {
-  return save(provider, options, name, text);
+  return zx_files_save_text(provider, options, name, text) as Result;
 }
 
 export function poll(id: number): Result {
-  return status(provider, id);
+  return zx_files_poll(provider, id) as Result;
 }
 
 export function cancel(id: number): Result {
-  return stop(provider, id);
+  return zx_files_cancel(provider, id) as Result;
 }

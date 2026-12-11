@@ -199,6 +199,14 @@ static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_userdata(r, &workspace_class, workspace, methods);
 }
 
-void zx_files_workspace_register(ZxRuntime *r) {
+#ifdef __EMSCRIPTEN__
+void zx_files_web_transfer_register(ZxRuntime *runtime);
+#endif
+
+void zx_files_register(ZxRuntime *r, void *host) {
+  (void)host;
+#ifdef __EMSCRIPTEN__
+  zx_files_web_transfer_register(r);
+#endif
   zx_register_native(r, "files.workspace", open_workspace);
 }

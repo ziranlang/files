@@ -1,5 +1,8 @@
+/* Native picker boundary. Validate direct service calls before allocating
+ * the strings and byte buffers owned by the platform worker. */
 #include "request.h"
 #include "zx/json.h"
+#include "../text/ziran_text.h"
 
 #include <stdlib.h>
 
@@ -61,11 +64,8 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
     ZxValue root = files_field(r, request, "root");
     ZxValue name = files_field(r, request, "name");
     ZxValue suggested = files_field(r, request, "suggested");
-    long ceiling =
-        files_word(op, "importStream") ? FILES_STREAM_LIMIT : FILES_BINARY_LIMIT;
-    if (!files_integer(limit, 1, ceiling) || !files_root(root) ||
-        !files_basename(name) ||
-        (q->op == FILES_EXPORT && !files_basename(suggested))) {
+    if (!files_transfer(root, name, suggested, limit, q->op == FILES_EXPORT,
+                        files_word(op, "importStream"))) {
       return 0;
     }
     q->limit = (size_t)limit.number;
@@ -100,41 +100,7 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
 }
 
 int zx_files_utf8(const unsigned char *s, size_t n) {
-  for (size_t i = 0; i < n;) {
-    unsigned c = s[i++], k, value, min;
-    if (c < 128) {
-      continue;
-    }
-    if (c >= 194 && c <= 223) {
-      k = 1;
-      value = c & 31;
-      min = 128;
-    } else if (c >= 224 && c <= 239) {
-      k = 2;
-      value = c & 15;
-      min = 2048;
-    } else if (c >= 240 && c <= 244) {
-      k = 3;
-      value = c & 7;
-      min = 65536;
-    } else {
-      return 0;
-    }
-    if (k > n - i) {
-      return 0;
-    }
-    while (k--) {
-      c = s[i++];
-      if ((c & 192) != 128) {
-        return 0;
-      }
-      value = (value << 6) | (c & 63);
-    }
-    if (value < min || value > 1114111 || (value >= 55296 && value <= 57343)) {
-      return 0;
-    }
-  }
-  return 1;
+  return zx_text_utf8_valid(s, n);
 }
 
 ZxValue zx_files_error(ZxRuntime *r, const char *error) {

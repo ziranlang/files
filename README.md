@@ -1,4 +1,11 @@
-# Text file selection
+# File selection and workspaces
+
+The typed entries use a portable C99 client compiled into ZX. `client.c`
+validates picker arguments, encodes the JSON requests and checks each reply
+before returning a `Result`. `workspace-client.c` validates the namespace.
+The `files` service owns the system picker and transfer jobs. Workspace, reader
+and writer handles stay with the filesystem host. `request.h` shares the
+field rules with the native service adapter and the ZIP filesystem host.
 
 `text.ts` binds the `files` service. `openText(picker, maxBytes)` and
 `saveText(picker, name, text)` start a system file operation and return an ID.
@@ -40,12 +47,16 @@ may still need to finish before the next operation can start. Cancellation does
 not promise to undo an accepted write. Provider disposal cancels its own work.
 No background service or storage permission is requested.
 
-The native provider uses GTK 3 for its file dialog and a GTask for bounded file
+The Linux provider uses GTK 3 for its file dialog and a GTask for bounded file
 I/O. Only importing this service adds GTK; the execution core and other apps
 keep their existing dependencies. Poll pumps GTK events without running a
 nested dialog loop. Attach polling to an active view's `onFrame` while a request
-is pending. Native saves replace the chosen destination through GIO with
+is pending. Linux saves replace the chosen destination through GIO with
 private creation permissions and GTK overwrite confirmation.
+
+Windows uses the system open and save dialogs on an owned thread. Workspace
+cleanup uses `FileDispositionInfoEx` with POSIX delete semantics so an open
+reader can finish reading after `remove` or `close` has unlinked the file.
 
 Android uses the Storage Access Framework (`OPEN_DOCUMENT`/`CREATE_DOCUMENT`),
 the owning `ResultActivity`, scoped URI grants and one owned I/O thread. It
@@ -109,8 +120,9 @@ entire borrow and must not dispose it. Explicit close remains observable by all
 adapters as a normal failed read.
 
 The folder is `$XDG_CACHE_HOME/ziran/files/<namespace>/work-XXXXXX` on Linux
-(`~/.cache` when unset), under the app's data folder on Android, and in the
-runtime's memory filesystem in browsers. Folders are owner-only. Each workspace
+(`~/.cache` when unset), under `%APPDATA%/ziran/files` on Windows, under the
+app's data folder on Android, and in the runtime's memory filesystem in
+browsers. Folders are owner-only. Each workspace
 holds a lock on its folder while open. Opening a workspace removes folders a
 crashed program left behind and keeps those still locked by a running one. A
 workspace holds at most 1,024 regular files; links and subfolders stop the

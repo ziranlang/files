@@ -1,211 +1,179 @@
+/* Portable picker protocol. Only the JSON request crosses the service boundary. */
+#define FILES_PORTABLE 1
 #include "request.h"
-#include "zx/json.h"
 
-#define COUNT(values) (sizeof(values) / sizeof((values)[0]))
-
-static ZxValue object(ZxRuntime *r, const char *const *names, const ZxValue *values,
-                      size_t count) {
-  ZxValue result = zx_object(r, NULL, NULL, 0);
-  for (size_t i = 0; i < count; i++) {
-    zx_set(r, result, zx_utf8(r, names[i]), values[i]);
-  }
-  return result;
+static int record(zx_value value) {
+  return !zxv_equal(value, zxv_null()) && !zxv_is_array(value) &&
+         zxv_equal(zxv_typeof(value), zxv_string("object"));
 }
 
-static ZxValue error_result(ZxRuntime *r, ZxValue error) {
-  const char *names[] = {"state", "error"};
-  const ZxValue values[] = {zx_utf8(r, "error"), error};
-  return object(r, names, values, COUNT(names));
+static zx_value get(zx_value object, const char *key) {
+  return zxv_get(object, zxv_string(key));
 }
 
-static ZxValue invoke(ZxRuntime *r, ZxValue transport, ZxValue request) {
-  ZxValue message = zx_json_stringify(r, request);
-  ZxValue reply = zx_call(r, transport, &message, 1);
-  if (reply.type == ZX_VOID) {
-    return error_result(r, zx_utf8(r, "unavailable"));
+static void set(zx_value object, const char *key, zx_value value) {
+  zxv_set(object, zxv_string(key), value);
+}
+
+static zx_value result(zx_value state) {
+  zx_value value = zxv_object();
+  set(value, "state", state);
+  return value;
+}
+
+static zx_value failure(const char *reason) {
+  zx_value value = result(zxv_string("error"));
+  set(value, "error", zxv_string(reason));
+  return value;
+}
+
+/* Return only the public fields for the reported state. */
+static zx_value invoke(zx_value transport, zx_value request) {
+  zx_value reply = zxv_call1(transport, zxv_json_stringify(request));
+  if (zxv_equal(reply, zxv_undefined())) {
+    return failure("unavailable");
   }
-  if (reply.type == ZX_STRING && reply.heap->length <= FILES_MESSAGE_LIMIT) {
-    ZxValue parsed = zx_json_parse(r, reply, 1);
-    ZxValue result = files_field(r, parsed, "value");
-    ZxValue state = files_field(r, result, "state");
-    if (files_word(state, "started")) {
-      ZxValue id = files_field(r, result, "id");
-      if (files_integer(id, 1, FILES_ID_LIMIT)) {
-        const char *names[] = {"state", "id"};
-        const ZxValue values[] = {state, id};
-        return object(r, names, values, COUNT(names));
-      }
-    } else if (files_word(state, "pending") || files_word(state, "cancelled")) {
-      return object(r, (const char *[]){"state"}, &state, 1);
-    } else if (files_word(state, "error")) {
-      ZxValue error = files_field(r, result, "error");
-      if (error.type == ZX_STRING) {
-        return error_result(r, error);
-      }
-    } else if (files_word(state, "done")) {
-      ZxValue name = files_field(r, result, "name");
-      ZxValue text = files_field(r, result, "text");
-      if (files_text(name, 1024, 1) && files_text(text, FILES_TEXT_LIMIT, 1)) {
-        const char *names[] = {"state", "name", "text"};
-        const ZxValue values[] = {state, name, text};
-        return object(r, names, values, COUNT(names));
-      }
+  if (!zxv_is_string(reply) || zxv_length(reply) > FILES_MESSAGE_LIMIT) {
+    return failure("protocol");
+  }
+  zx_value parsed = zxv_json_parse_safe(reply);
+  zx_value body = get(parsed, "value");
+  if (!zxv_truth(get(parsed, "ok")) || !record(body)) {
+    return failure("protocol");
+  }
+  zx_value state = get(body, "state");
+  zx_value value = result(state);
+  if (files_word(state, "started")) {
+    zx_value id = get(body, "id");
+    if (files_integer(id, 1, FILES_ID_LIMIT)) {
+      set(value, "id", id);
+      return value;
+    }
+  } else if (files_word(state, "pending") || files_word(state, "cancelled")) {
+    return value;
+  } else if (files_word(state, "error")) {
+    zx_value error = get(body, "error");
+    if (zxv_is_string(error)) {
+      set(value, "error", error);
+      return value;
+    }
+  } else if (files_word(state, "done")) {
+    zx_value name = get(body, "name"), text = get(body, "text");
+    if (files_text(name, 1024, 1) && files_text(text, FILES_TEXT_LIMIT, 1)) {
+      set(value, "name", name);
+      set(value, "text", text);
+      return value;
     }
   }
-  return error_result(r, zx_utf8(r, "protocol"));
+  return failure("protocol");
 }
 
-static ZxValue picker_types(ZxRuntime *r, ZxValue options) {
-  ZxValue types = files_field(r, options, "types");
-  if (types.type != ZX_TABLE) {
+static zx_value picker_types(zx_value types) {
+  if (!record(types)) {
     return types;
   }
-  /* The Lua bridge preserves tables nested inside a typed record. */
-  ZxValue entries[8];
-  ZxValue length = zx_get(r, types, zx_utf8(r, "length"));
-  if (!files_integer(length, 1, COUNT(entries))) {
-    return zx_void();
+  /* The Lua bridge preserves tables nested inside a typed record. These
+   * sequences have a length and zero-based access but no JSON object form. */
+  zx_value length = get(types, "length");
+  if (!files_integer(length, 1, 8) || !files_word(zxv_json_stringify(types), "null")) {
+    return zxv_undefined();
   }
-  size_t count = (size_t)length.number;
-  for (size_t i = 0; i < count; i++) {
-    entries[i] = zx_get(r, types, zx_number(i));
+  zx_value array = zxv_array();
+  for (int i = 0; i < zxv_as_number(length); i++) {
+    zxv_set(array, zxv_number(i), zxv_get(types, zxv_number(i)));
   }
-  return zx_array(r, entries, count);
+  return array;
 }
 
-static ZxValue start(ZxRuntime *r, const ZxValue *args, size_t count, int save) {
-  if (count < 2 || (save && count < 4)) {
-    return error_result(r, zx_utf8(r, "request"));
+static zx_value picker(const char *operation, zx_value options) {
+  if (!record(options)) {
+    return zxv_undefined();
   }
-  ZxValue title = files_field(r, args[1], "title");
-  ZxValue confirm = files_field(r, args[1], "confirm");
-  ZxValue cancel = files_field(r, args[1], "cancel");
-  ZxValue types = picker_types(r, args[1]);
+  zx_value title = get(options, "title"), confirm = get(options, "confirm");
+  zx_value cancel = get(options, "cancel"), types = picker_types(get(options, "types"));
   if (!files_picker(title, confirm, cancel, types)) {
-    return error_result(r, zx_utf8(r, "request"));
+    return zxv_undefined();
   }
-  const char *names[] = {"op",    "title",    "confirm", "cancel",
-                         "types", "maxBytes", "text"};
-  ZxValue values[] = {zx_utf8(r, save ? "save" : "open"),
-                      title,
-                      confirm,
-                      cancel,
-                      types,
-                      zx_void(),
-                      zx_void()};
-  size_t fields = COUNT(names) - 1;
-  if (save) {
-    if (!files_basename(args[2]) || !files_text(args[3], FILES_TEXT_LIMIT, 1)) {
-      return error_result(r, zx_utf8(r, "request"));
-    }
-    names[5] = "name";
-    values[5] = args[2];
-    values[6] = args[3];
-    fields++;
-  } else {
-    ZxValue limit = count > 2 && args[2].type != ZX_VOID ? args[2] : zx_number(65536);
-    if (!files_integer(limit, 1, FILES_TEXT_LIMIT)) {
-      return error_result(r, zx_utf8(r, "request"));
-    }
-    values[5] = limit;
+  zx_value request = zxv_object();
+  set(request, "op", zxv_string(operation));
+  set(request, "title", title);
+  set(request, "confirm", confirm);
+  set(request, "cancel", cancel);
+  set(request, "types", types);
+  return request;
+}
+
+zx_value zx_files_open_text(zx_value transport, zx_value options, zx_value limit) {
+  if (zxv_equal(limit, zxv_undefined())) {
+    limit = zxv_number(65536);
   }
-  return invoke(r, args[0], object(r, names, values, fields));
-}
-
-static ZxValue transfer(ZxRuntime *r, const ZxValue *args, size_t count, int export,
-                        int streaming) {
-  if (count < (export ? 6u : 5u)) {
-    return error_result(r, zx_utf8(r, "request"));
+  zx_value request = picker("open", options);
+  if (!zxv_truth(request) || !files_integer(limit, 1, FILES_TEXT_LIMIT)) {
+    return failure("request");
   }
-  ZxValue title = files_field(r, args[1], "title");
-  ZxValue confirm = files_field(r, args[1], "confirm");
-  ZxValue cancel = files_field(r, args[1], "cancel");
-  ZxValue types = picker_types(r, args[1]);
-  ZxValue limit = args[export ? 5 : 4];
-  if (!files_picker(title, confirm, cancel, types) || !files_root(args[2]) ||
-      !files_basename(args[3]) || (export && !files_basename(args[4])) ||
-      !files_integer(limit, 1, streaming ? FILES_STREAM_LIMIT : FILES_BINARY_LIMIT)) {
-    return error_result(r, zx_utf8(r, "request"));
+  set(request, "maxBytes", limit);
+  return invoke(transport, request);
+}
+
+zx_value zx_files_save_text(zx_value transport, zx_value options, zx_value name,
+                            zx_value text) {
+  zx_value request = picker("save", options);
+  if (!zxv_truth(request) || !files_basename(name) ||
+      !files_text(text, FILES_TEXT_LIMIT, 1)) {
+    return failure("request");
   }
-  const char *names[] = {"op",   "title", "confirm",  "cancel",   "types",
-                         "root", "name",  "maxBytes", "suggested"};
-  const ZxValue values[] = {zx_utf8(r, export      ? "export"
-                                       : streaming ? "importStream"
-                                                   : "import"),
-                            title,
-                            confirm,
-                            cancel,
-                            types,
-                            args[2],
-                            args[3],
-                            limit,
-                            export ? args[4] : zx_void()};
-  return invoke(r, args[0], object(r, names, values, COUNT(names) - (export ? 0 : 1)));
+  set(request, "name", name);
+  set(request, "text", text);
+  return invoke(transport, request);
 }
 
-static ZxValue import_file(ZxRuntime *r, ZxValue fn, const ZxValue *args,
-                           size_t count) {
-  (void)fn;
-  return transfer(r, args, count, 0, 0);
-}
-
-static ZxValue import_stream(ZxRuntime *r, ZxValue fn, const ZxValue *args,
-                             size_t count) {
-  (void)fn;
-  return transfer(r, args, count, 0, 1);
-}
-
-static ZxValue export_file(ZxRuntime *r, ZxValue fn, const ZxValue *args,
-                           size_t count) {
-  (void)fn;
-  return transfer(r, args, count, 1, 0);
-}
-
-static ZxValue ticket(ZxRuntime *r, const ZxValue *args, size_t count, const char *op) {
-  if (count < 2 || !files_integer(args[1], 1, FILES_ID_LIMIT)) {
-    return error_result(r, zx_utf8(r, "request"));
+static zx_value transfer(zx_value transport, zx_value options, zx_value root,
+                         zx_value name, zx_value suggested, zx_value limit,
+                         int exporting, int streaming) {
+  const char *op = exporting ? "export" : streaming ? "importStream" : "import";
+  zx_value request = picker(op, options);
+  if (!zxv_truth(request) ||
+      !files_transfer(root, name, suggested, limit, exporting, streaming)) {
+    return failure("request");
   }
-  const char *names[] = {"op", "id"};
-  const ZxValue values[] = {zx_utf8(r, op), args[1]};
-  return invoke(r, args[0], object(r, names, values, COUNT(names)));
+  set(request, "root", root);
+  set(request, "name", name);
+  set(request, "maxBytes", limit);
+  if (exporting) {
+    set(request, "suggested", suggested);
+  }
+  return invoke(transport, request);
 }
 
-static ZxValue open_text(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t count) {
-  (void)fn;
-  return start(r, args, count, 0);
+zx_value zx_files_import_file(zx_value transport, zx_value options, zx_value root,
+                              zx_value name, zx_value limit) {
+  return transfer(transport, options, root, name, zxv_undefined(), limit, 0, 0);
 }
 
-static ZxValue save_text(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t count) {
-  (void)fn;
-  return start(r, args, count, 1);
+zx_value zx_files_import_stream(zx_value transport, zx_value options, zx_value root,
+                                zx_value name, zx_value limit) {
+  return transfer(transport, options, root, name, zxv_undefined(), limit, 0, 1);
 }
 
-static ZxValue poll(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t count) {
-  (void)fn;
-  return ticket(r, args, count, "poll");
+zx_value zx_files_export_file(zx_value transport, zx_value options, zx_value root,
+                              zx_value name, zx_value suggested, zx_value limit) {
+  return transfer(transport, options, root, name, suggested, limit, 1, 0);
 }
 
-static ZxValue cancel(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t count) {
-  (void)fn;
-  return ticket(r, args, count, "cancel");
+static zx_value ticket(zx_value transport, const char *operation, zx_value id) {
+  if (!files_integer(id, 1, FILES_ID_LIMIT)) {
+    return failure("request");
+  }
+  zx_value request = zxv_object();
+  set(request, "op", zxv_string(operation));
+  set(request, "id", id);
+  return invoke(transport, request);
 }
 
-void zx_files_workspace_register(ZxRuntime *r);
-#ifdef __EMSCRIPTEN__
-void zx_files_web_transfer_register(ZxRuntime *r);
-#endif
+zx_value zx_files_poll(zx_value transport, zx_value id) {
+  return ticket(transport, "poll", id);
+}
 
-void zx_files_register(ZxRuntime *r, void *host) {
-  (void)host;
-  zx_files_workspace_register(r);
-#ifdef __EMSCRIPTEN__
-  zx_files_web_transfer_register(r);
-#endif
-  zx_register_native(r, "files.openText", open_text);
-  zx_register_native(r, "files.saveText", save_text);
-  zx_register_native(r, "files.importFile", import_file);
-  zx_register_native(r, "files.importStream", import_stream);
-  zx_register_native(r, "files.exportFile", export_file);
-  zx_register_native(r, "files.poll", poll);
-  zx_register_native(r, "files.cancel", cancel);
+zx_value zx_files_cancel(zx_value transport, zx_value id) {
+  return ticket(transport, "cancel", id);
 }
