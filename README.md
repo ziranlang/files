@@ -83,6 +83,13 @@ after the complete copy succeeds. Cancelling or disposing the request aborts
 the writer and removes its partial file. Callers cancel a pending import before
 closing its workspace.
 
+`fileLibrary(namespace)` in `workspace.ts` opens a persistent private folder
+on Android, Linux and Windows. It accepts the same reader, writer and file picker
+operations as temporary workspaces. Closing it releases handles and retains the
+files across restarts. Call `remove(name)` to delete an imported copy. Libraries
+use the app data directory, separate from temporary workspace cleanup. Browser
+hosts report that persistent libraries are unavailable.
+
 `workspace.ts` gives a program a private folder for temporary files, such as
 an imported archive and the files extracted from it. `workspace(namespace)`
 creates a new folder and returns `root()`, `remove(name)` and `close()`. The

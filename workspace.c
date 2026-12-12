@@ -234,23 +234,23 @@ static int remove_stale(int parent, char *error, size_t error_size) {
 }
 #endif
 
-FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
-                                     size_t error_size) {
+static FilesWorkspace *open_folder(const char *namespace_name, int library, char *error,
+                                   size_t error_size) {
   if (!files_namespace_valid(namespace_name)) {
     failure(error, error_size, "invalid workspace namespace");
     return NULL;
   }
-  const char *relative = "ziran/files";
+  const char *relative = library ? "ziran/libraries" : "ziran/files";
 #if defined(__EMSCRIPTEN__)
   const char *base = "/";
 #elif defined(__ANDROID__)
   const char *base = getenv("XDG_DATA_HOME");
 #else
-  const char *base = getenv("XDG_CACHE_HOME");
+  const char *base = getenv(library ? "XDG_DATA_HOME" : "XDG_CACHE_HOME");
   const char *home = getenv("HOME");
   if (!base && home) {
     base = home;
-    relative = ".cache/ziran/files";
+    relative = library ? ".local/share/ziran/libraries" : ".cache/ziran/files";
   }
 #endif
   char base_path[WORKSPACE_PATH_LIMIT];
@@ -276,14 +276,14 @@ FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
     return NULL;
   }
   int parent = open_root(base_path, walk);
-  if (parent < 0 || lease(parent, LOCK_EX) != 0) {
+  if (parent < 0 || (!library && lease(parent, LOCK_EX) != 0)) {
     if (parent >= 0) {
       close(parent);
     }
     failure(error, error_size, "cannot open private workspace directory");
     return NULL;
   }
-  if (!remove_stale(parent, error, error_size)) {
+  if (!library && !remove_stale(parent, error, error_size)) {
     close(parent);
     return NULL;
   }
@@ -292,6 +292,12 @@ FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
     close(parent);
     failure(error, error_size, "out of memory");
     return NULL;
+  }
+  if (library) {
+    workspace->directory = parent;
+    workspace->parent = -1;
+    memcpy(workspace->path, root, (size_t)length + 1);
+    return workspace;
   }
   workspace->directory = -1;
   workspace->parent = parent;
@@ -313,6 +319,22 @@ FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
   }
   lease(parent, LOCK_UN);
   return workspace;
+}
+
+FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
+                                     size_t error_size) {
+  return open_folder(namespace_name, 0, error, error_size);
+}
+
+FilesWorkspace *files_library_open(const char *namespace_name, char *error,
+                                   size_t error_size) {
+#ifdef __EMSCRIPTEN__
+  (void)namespace_name;
+  failure(error, error_size, "persistent file libraries require a native host");
+  return NULL;
+#else
+  return open_folder(namespace_name, 1, error, error_size);
+#endif
 }
 
 const char *files_workspace_root(const FilesWorkspace *workspace) {
@@ -338,6 +360,11 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
 
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size) {
   if (!workspace || workspace->directory < 0) {
+    return 1;
+  }
+  if (workspace->parent < 0) {
+    close(workspace->directory);
+    workspace->directory = -1;
     return 1;
   }
   if (!remove_contents(workspace->directory, error, error_size) ||

@@ -31,3 +31,15 @@ function openWorkspace(namespace: string): unknown {
 /** Creates temporary private files owned by this host and logical namespace. */
 export const workspace: (namespace: string) => Workspace = (namespace: string) =>
   zx_files_workspace(openWorkspace, namespace) as Workspace;
+
+function openLibrary(namespace: string): unknown {
+  const open = native("files.workspace") as (
+    name: string,
+    persistent: boolean
+  ) => unknown;
+  return open(namespace, true);
+}
+
+/** Native app data for imported files. Close releases handles, remove deletes a file. */
+export const fileLibrary: (namespace: string) => Workspace = (namespace: string) =>
+  zx_files_workspace(openLibrary, namespace) as Workspace;

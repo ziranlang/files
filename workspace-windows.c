@@ -174,8 +174,8 @@ static int remove_stale(HANDLE parent) {
   return found == 0;
 }
 
-FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
-                                     size_t error_size) {
+static FilesWorkspace *open_folder(const char *namespace_name, int library, char *error,
+                                   size_t error_size) {
   if (!files_namespace_valid(namespace_name)) {
     failure(error, error_size, "invalid workspace namespace");
     return NULL;
@@ -183,13 +183,25 @@ FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
   char *base = zx_windows_appdata();
   HANDLE parent = base ? zx_windows_open_directory(base) : INVALID_HANDLE_VALUE;
   free(base);
-  const char *folders[] = {"ziran", "files", namespace_name};
+  const char *folders[] = {"ziran", library ? "libraries" : "files", namespace_name};
   for (size_t i = 0;
        i < sizeof folders / sizeof *folders && parent != INVALID_HANDLE_VALUE; i++) {
     HANDLE next = zx_windows_open_child(parent, folders[i], 1,
                                         GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS);
     CloseHandle(parent);
     parent = next;
+  }
+  if (library && parent != INVALID_HANDLE_VALUE) {
+    FilesWorkspace *folder = calloc(1, sizeof *folder);
+    if (!folder || !(folder->path = zx_windows_handle_path(parent))) {
+      CloseHandle(parent);
+      free(folder);
+      failure(error, error_size, "cannot open file library");
+      return NULL;
+    }
+    folder->directory = parent;
+    folder->parent = folder->lease = INVALID_HANDLE_VALUE;
+    return folder;
   }
   HANDLE namespace_lock =
       parent == INVALID_HANDLE_VALUE ? INVALID_HANDLE_VALUE : lock_directory(parent, 1);
@@ -236,6 +248,16 @@ FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
   return workspace;
 }
 
+FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
+                                     size_t error_size) {
+  return open_folder(namespace_name, 0, error, error_size);
+}
+
+FilesWorkspace *files_library_open(const char *namespace_name, char *error,
+                                   size_t error_size) {
+  return open_folder(namespace_name, 1, error, error_size);
+}
+
 const char *files_workspace_root(const FilesWorkspace *workspace) {
   return workspace && workspace->directory != INVALID_HANDLE_VALUE ? workspace->path
                                                                    : NULL;
@@ -259,6 +281,11 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
 
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size) {
   if (!workspace || workspace->directory == INVALID_HANDLE_VALUE) {
+    return 1;
+  }
+  if (workspace->parent == INVALID_HANDLE_VALUE) {
+    CloseHandle(workspace->directory);
+    workspace->directory = INVALID_HANDLE_VALUE;
     return 1;
   }
   HANDLE lock = lock_directory(workspace->parent, 1);
@@ -295,7 +322,9 @@ void files_workspace_dispose(FilesWorkspace *workspace) {
   if (workspace->directory != INVALID_HANDLE_VALUE) {
     CloseHandle(workspace->directory);
   }
-  CloseHandle(workspace->parent);
+  if (workspace->parent != INVALID_HANDLE_VALUE) {
+    CloseHandle(workspace->parent);
+  }
   free(workspace->path);
   free(workspace);
 }

@@ -194,7 +194,10 @@ static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
     fail(r, "invalid namespace");
   }
   char error[192];
-  FilesWorkspace *workspace = files_workspace_open(namespace_name, error, sizeof error);
+  int library = count > 1 && zx_truth(args[1]);
+  FilesWorkspace *workspace =
+      library ? files_library_open(namespace_name, error, sizeof error)
+              : files_workspace_open(namespace_name, error, sizeof error);
   free(namespace_name);
   if (!workspace) {
     fail(r, error);
