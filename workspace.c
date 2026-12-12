@@ -445,6 +445,27 @@ static
   return descriptor;
 }
 
+FilesReader *files_reader_from_descriptor(int descriptor) {
+  FilesReader borrowed = {.file = descriptor};
+  if (descriptor < 0 || fstat(descriptor, &borrowed.original) != 0 ||
+      !S_ISREG(borrowed.original.st_mode) || borrowed.original.st_size < 0 ||
+      (unsigned long long)borrowed.original.st_size > FILES_READER_LIMIT) {
+    return NULL;
+  }
+  int file = files_reader_duplicate_descriptor(&borrowed, NULL, 0);
+  if (file < 0) {
+    return NULL;
+  }
+  FilesReader *reader = malloc(sizeof *reader);
+  if (!reader) {
+    close(file);
+    return NULL;
+  }
+  *reader = borrowed;
+  reader->file = file;
+  return reader;
+}
+
 FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_size) {
   int descriptor = files_reader_duplicate_descriptor(reader, error, error_size);
   if (descriptor < 0) {

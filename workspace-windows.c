@@ -1,3 +1,4 @@
+#include <io.h>
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
@@ -375,6 +376,16 @@ static int unchanged(FilesReader *reader, char *error, size_t error_size) {
     return failure(error, error_size, "reader file changed");
   }
   return 1;
+}
+
+FilesReader *files_reader_from_descriptor(int descriptor) {
+  FilesReader borrowed = {.file = (HANDLE)_get_osfhandle(descriptor)};
+  if (borrowed.file == INVALID_HANDLE_VALUE ||
+      !information(borrowed.file, &borrowed.size, &borrowed.modified) ||
+      borrowed.size > FILES_READER_LIMIT) {
+    return NULL;
+  }
+  return files_reader_clone(&borrowed, NULL, 0);
 }
 
 FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_size) {

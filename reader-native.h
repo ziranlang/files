@@ -2,6 +2,7 @@
 #define ZIRAN_FILES_READER_NATIVE_H
 
 #include "workspace.h"
+#include <stdio.h>
 #include "zx/runtime.h"
 
 /* Returns a borrowed reader, or NULL for a value of another class.
@@ -12,4 +13,6 @@
  * and close operations on each reader, including through this borrowed API. */
 FilesReader *files_reader_from_value(ZxValue value);
 
+/* Duplicate a regular file into a managed reader. The caller retains FILE. */
+ZxValue files_reader_wrap_file(ZxRuntime *, FILE *);
 #endif

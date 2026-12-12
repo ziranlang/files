@@ -27,6 +27,7 @@ FilesReader *files_workspace_open_reader(FilesWorkspace *workspace, const char *
                                          size_t limit, char *error, size_t error_size);
 /* Keep the same file open for an independent consumer. Dispose the returned
  * reader independently. Reads use explicit offsets on both readers. */
+FilesReader *files_reader_from_descriptor(int descriptor);
 FilesReader *files_reader_clone(FilesReader *reader, char *error, size_t error_size);
 #ifdef __ANDROID__
 /* A media extractor takes a descriptor rather than a path. The caller owns

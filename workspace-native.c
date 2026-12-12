@@ -130,6 +130,19 @@ static ZxValue reader_close(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_void();
 }
 
+static ZxValue wrap_reader(ZxRuntime *r, FilesReader *reader) {
+  ZxValue methods = zx_object(r, NULL, NULL, 0);
+  method(r, methods, "size", reader_size);
+  method(r, methods, "read", reader_read);
+  method(r, methods, "close", reader_close);
+  return zx_userdata(r, &reader_class, reader, methods);
+}
+
+ZxValue files_reader_wrap_file(ZxRuntime *r, FILE *file) {
+  FilesReader *reader = file ? files_reader_from_descriptor(fileno(file)) : NULL;
+  return reader ? wrap_reader(r, reader) : zx_void();
+}
+
 static ZxValue open_reader(ZxRuntime *r, ZxValue self, const ZxValue *args,
                            size_t count) {
   (void)self;
@@ -146,11 +159,7 @@ static ZxValue open_reader(ZxRuntime *r, ZxValue self, const ZxValue *args,
   if (!reader) {
     fail(r, error);
   }
-  ZxValue methods = zx_object(r, NULL, NULL, 0);
-  method(r, methods, "size", reader_size);
-  method(r, methods, "read", reader_read);
-  method(r, methods, "close", reader_close);
-  return zx_userdata(r, &reader_class, reader, methods);
+  return wrap_reader(r, reader);
 }
 
 static ZxValue create_writer(ZxRuntime *r, ZxValue self, const ZxValue *args,
