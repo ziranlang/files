@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "ziran/files",
+  "license": "BSD-3-Clause",
   "description": "Open and save text files through the system file picker.",
   "entries": {
     "text": {
@@ -37,5 +38,6 @@
       "web-transfer.c"
     ],
     "native": "native.json"
-  }
+  },
+  "assets": ["LICENSE"]
 }
