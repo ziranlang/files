@@ -6,13 +6,13 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.CancellationSignal;
-import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.system.Os;
 import android.system.OsConstants;
+import com.ziran.app.MainThread;
 import com.ziran.app.ResultHost;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -25,7 +25,6 @@ import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
@@ -307,20 +306,15 @@ public final class Files {
         }
     }
     /**
-     * Games run their program on their own thread; the picker and its activity
-     * belong to the main thread, which answers within two seconds.
+     * ZX and games run their program on their own thread; the picker and its
+     * activity belong to the main thread, which answers within two seconds.
      */
     public String call(String request) {
         if (Looper.myLooper() == Looper.getMainLooper() || polling(request))
             return handle(request);
         final String[] reply = {null};
-        final CountDownLatch done = new CountDownLatch(1);
-        new Handler(Looper.getMainLooper()).post(() -> {
-            reply[0] = handle(request);
-            done.countDown();
-        });
         try {
-            if (!done.await(2, TimeUnit.SECONDS))
+            if (!MainThread.run(() -> reply[0] = handle(request), 2, TimeUnit.SECONDS))
                 return error("unavailable").toString();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
