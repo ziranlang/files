@@ -41,3 +41,12 @@ export function zx_files_export_file(
 export function zx_files_poll(provider: Provider, id: number): unknown;
 
 export function zx_files_cancel(provider: Provider, id: number): unknown;
+
+export function zx_files_folder(provider: Provider, options: unknown): unknown;
+
+export function zx_files_entry(
+  provider: Provider,
+  id: number,
+  index: number,
+  limit: number
+): unknown;

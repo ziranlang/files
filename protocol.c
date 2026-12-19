@@ -33,7 +33,9 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   }
   ZxValue request = files_field(r, parsed, "value");
   ZxValue op = files_field(r, request, "op");
-  q->op = files_word(op, "open")           ? FILES_OPEN
+  q->op = files_word(op, "folder")         ? FILES_FOLDER
+          : files_word(op, "entry")        ? FILES_ENTRY
+          : files_word(op, "open")         ? FILES_OPEN
           : files_word(op, "save")         ? FILES_SAVE
           : files_word(op, "import")       ? FILES_IMPORT
           : files_word(op, "importStream") ? FILES_IMPORT
@@ -44,10 +46,20 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   if (!q->op) {
     return 0;
   }
-  if (q->op >= FILES_POLL) {
+  if (q->op >= FILES_POLL && q->op != FILES_FOLDER) {
     ZxValue id = files_field(r, request, "id");
     if (!files_integer(id, 1, FILES_ID_LIMIT)) {
       return 0;
+    }
+    if (q->op == FILES_ENTRY) {
+      ZxValue index = files_field(r, request, "index");
+      ZxValue limit = files_field(r, request, "maxBytes");
+      if (!files_integer(index, 0, 1023) ||
+          !files_integer(limit, 1, FILES_TEXT_LIMIT)) {
+        return 0;
+      }
+      q->index = (int)index.number;
+      q->limit = (size_t)limit.number;
     }
     q->id = (int)id.number;
     return 1;
@@ -80,7 +92,7 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
       return 0;
     }
     q->limit = (size_t)limit.number;
-  } else {
+  } else if (q->op == FILES_SAVE) {
     ZxValue name = files_field(r, request, "name");
     ZxValue contents = files_field(r, request, "text");
     if (!files_basename(name) || !files_text(contents, FILES_TEXT_LIMIT, 1)) {

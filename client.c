@@ -60,6 +60,18 @@ static zx_value invoke(zx_value transport, zx_value request) {
   } else if (files_word(state, "done")) {
     zx_value name = get(body, "name"), text = get(body, "text");
     if (files_text(name, 1024, 1) && files_text(text, FILES_TEXT_LIMIT, 1)) {
+      zx_value names = get(body, "names");
+      if (!zxv_equal(names, zxv_undefined())) {
+        if (!zxv_is_array(names) || zxv_length(names) > 1024) {
+          return failure("protocol");
+        }
+        for (int i = 0; i < zxv_length(names); i++) {
+          if (!files_text(zxv_get(names, zxv_number(i)), 1024, 0)) {
+            return failure("protocol");
+          }
+        }
+        set(value, "names", names);
+      }
       set(value, "name", name);
       set(value, "text", text);
       return value;
@@ -176,4 +188,26 @@ zx_value zx_files_poll(zx_value transport, zx_value id) {
 
 zx_value zx_files_cancel(zx_value transport, zx_value id) {
   return ticket(transport, "cancel", id);
+}
+
+zx_value zx_files_folder(zx_value transport, zx_value options) {
+  zx_value request = picker("folder", options);
+  if (!zxv_truth(request)) {
+    return failure("request");
+  }
+  return invoke(transport, request);
+}
+
+zx_value zx_files_entry(zx_value transport, zx_value id, zx_value index,
+                        zx_value limit) {
+  if (!files_integer(id, 1, FILES_ID_LIMIT) || !files_integer(index, 0, 1023) ||
+      !files_integer(limit, 1, FILES_TEXT_LIMIT)) {
+    return failure("request");
+  }
+  zx_value request = zxv_object();
+  set(request, "op", zxv_string("entry"));
+  set(request, "id", id);
+  set(request, "index", index);
+  set(request, "maxBytes", limit);
+  return invoke(transport, request);
 }

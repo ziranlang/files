@@ -1,5 +1,7 @@
 #include "protocol.h"
 #include "../host/services.h"
+#include "zx/json.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <gtk/gtk.h>
@@ -10,7 +12,7 @@
 enum { PICKING = 1, WORKING, FINISHED, CANCELLED, FAILED };
 
 typedef struct {
-  int op;
+  int op, directory;
   GFile *file;
   char *text, *root, *name;
   size_t length, limit;
@@ -19,6 +21,8 @@ typedef struct {
 typedef struct {
   char *name, *text;
   size_t length;
+  DIR *folder;
+  GPtrArray *names;
   const char *error;
 } Output;
 
@@ -27,11 +31,15 @@ typedef struct {
   GtkWidget *dialog;
   GCancellable *cancel;
   Work *work;
-  Output *output;
+  Output *output, *folder;
+  int folder_id;
 } Files;
 
 static void work_free(void *p) {
   Work *w = p;
+  if (w->op == FILES_ENTRY && w->directory >= 0) {
+    close(w->directory);
+  }
   g_clear_object(&w->file);
   free(w->root);
   free(w->name);
@@ -46,6 +54,12 @@ static void output_free(void *p) {
   Output *o = p;
   if (!o) {
     return;
+  }
+  if (o->folder) {
+    closedir(o->folder);
+  }
+  if (o->names) {
+    g_ptr_array_unref(o->names);
   }
   g_free(o->name);
   if (o->text) {
@@ -209,15 +223,111 @@ static void export_file(Work *w, Output *o, GCancellable *cancel) {
   }
 }
 
+static void list_folder(Work *w, Output *o, GCancellable *cancel) {
+  char *path = g_file_get_path(w->file);
+  int fd = path ? open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW) : -1;
+  g_free(path);
+  DIR *dir = fd < 0 ? NULL : fdopendir(fd);
+  if (!dir) {
+    if (fd >= 0) {
+      close(fd);
+    }
+    o->error = "io";
+    return;
+  }
+  o->folder = dir;
+  o->names = g_ptr_array_new_with_free_func(g_free);
+  while (!g_cancellable_is_cancelled(cancel)) {
+    errno = 0;
+    struct dirent *entry = readdir(dir);
+    if (!entry) {
+      if (errno) {
+        o->error = "io";
+      }
+      break;
+    }
+    const char *name = entry->d_name;
+    struct stat info;
+    if (name[0] == '.' || !g_utf8_validate(name, -1, NULL) ||
+        fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) || !S_ISREG(info.st_mode)) {
+      continue;
+    }
+    if (o->names->len == 1024) {
+      o->error = "capacity";
+      break;
+    }
+    g_ptr_array_add(o->names, g_strdup(name));
+  }
+}
+
+static void read_entry(Work *w, Output *o, GCancellable *cancel) {
+  o->name = g_strdup(w->name);
+  int fd =
+      openat(w->directory, w->name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+  struct stat info;
+  if (fd < 0 || fstat(fd, &info) || !S_ISREG(info.st_mode)) {
+    o->error = "io";
+  } else {
+    o->text = g_malloc(w->limit + 1);
+    while (!g_cancellable_is_cancelled(cancel)) {
+      ssize_t n = read(fd, o->text + o->length, w->limit + 1 - o->length);
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      if (n < 0) {
+        o->error = "io";
+      }
+      if (n <= 0) {
+        break;
+      }
+      o->length += (size_t)n;
+      if (o->length > w->limit) {
+        o->error = "size";
+        break;
+      }
+    }
+    if (!o->error && !zx_files_utf8((unsigned char *)o->text, o->length)) {
+      o->error = "utf8";
+    }
+  }
+  if (fd >= 0) {
+    close(fd);
+  }
+}
+
+static ZxValue listing(ZxRuntime *r, Files *f) {
+  output_free(f->folder);
+  f->folder = f->output;
+  f->output = NULL;
+  f->folder_id = f->id;
+  ZxValue names = zx_array(r, NULL, 0);
+  for (guint i = 0; i < f->folder->names->len; i++) {
+    ZxValue name = zx_utf8(r, g_ptr_array_index(f->folder->names, i));
+    zx_method(r, names, zx_utf8(r, "push"), &name, 1);
+  }
+  ZxValue keys[] = {zx_utf8(r, "state"), zx_utf8(r, "name"), zx_utf8(r, "text"),
+                    zx_utf8(r, "names")};
+  ZxValue values[] = {zx_utf8(r, "done"), zx_utf8(r, f->folder->name), zx_utf8(r, ""),
+                      names};
+  return zx_json_stringify(r, zx_object(r, keys, values, 4));
+}
+
 static void worker(GTask *task, void *source, void *data, GCancellable *cancel) {
   (void)source;
   Work *w = data;
   Output *o = g_new0(Output, 1);
   GError *error = NULL;
+  if (w->op == FILES_ENTRY) {
+    read_entry(w, o, cancel);
+    g_task_return_pointer(task, o, output_free);
+    return;
+  }
   o->name = g_file_get_basename(w->file);
   if (!o->name || strlen(o->name) > 1024 ||
       !zx_files_utf8((unsigned char *)o->name, strlen(o->name))) {
     o->error = "utf8";
+  } else if (w->op == FILES_FOLDER) {
+    list_folder(w, o, cancel);
   } else if (w->op == FILES_IMPORT) {
     import_file(w, o, cancel);
   } else if (w->op == FILES_EXPORT) {
@@ -278,6 +388,15 @@ static void completed(GObject *source, GAsyncResult *result, void *data) {
   f->state = f->output && !f->output->error ? FINISHED : FAILED;
 }
 
+static void start_work(Files *f) {
+  f->cancel = g_cancellable_new();
+  f->state = WORKING;
+  GTask *task = g_task_new(NULL, f->cancel, completed, f);
+  g_task_set_task_data(task, f->work, work_free);
+  g_task_run_in_thread(task, worker);
+  g_object_unref(task);
+}
+
 static void response(GtkDialog *dialog, int code, void *data) {
   Files *f = data;
   GFile *file = code == GTK_RESPONSE_ACCEPT
@@ -292,12 +411,7 @@ static void response(GtkDialog *dialog, int code, void *data) {
     return;
   }
   f->work->file = file;
-  f->cancel = g_cancellable_new();
-  f->state = WORKING;
-  GTask *task = g_task_new(NULL, f->cancel, completed, f);
-  g_task_set_task_data(task, f->work, work_free);
-  g_task_run_in_thread(task, worker);
-  g_object_unref(task);
+  start_work(f);
 }
 
 static void pump(void) {
@@ -331,8 +445,29 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
     return zx_files_error(r, "request");
   }
   ZxValue result;
-  if (q.op == FILES_OPEN || q.op == FILES_SAVE || q.op == FILES_IMPORT ||
-      q.op == FILES_EXPORT) {
+  if (q.op == FILES_CANCEL && q.id == f->folder_id) {
+    output_free(f->folder);
+    f->folder = NULL;
+    f->folder_id = 0;
+    result = zx_utf8(r, "{\"state\":\"cancelled\"}");
+  } else if (q.op == FILES_ENTRY) {
+    if (f->state || !f->folder || f->folder_id != q.id ||
+        (guint)q.index >= f->folder->names->len || f->next == 2147483647) {
+      result = zx_files_error(r, "unavailable");
+    } else {
+      f->id = ++f->next;
+      f->work = g_new0(Work, 1);
+      f->work->op = q.op;
+      f->work->limit = q.limit;
+      f->work->directory = fcntl(dirfd(f->folder->folder), F_DUPFD_CLOEXEC, 0);
+      f->work->name = g_strdup(g_ptr_array_index(f->folder->names, q.index));
+      start_work(f);
+      char json[64];
+      g_snprintf(json, sizeof json, "{\"state\":\"started\",\"id\":%d}", f->id);
+      result = zx_utf8(r, json);
+    }
+  } else if (q.op == FILES_FOLDER || q.op == FILES_OPEN || q.op == FILES_SAVE ||
+             q.op == FILES_IMPORT || q.op == FILES_EXPORT) {
     if (f->state) {
       result = zx_files_error(r, "busy");
     } else if (f->next == 2147483647) {
@@ -358,7 +493,9 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
       int saving = q.op == FILES_SAVE || q.op == FILES_EXPORT;
       f->dialog = gtk_file_chooser_dialog_new(
           q.title, NULL,
-          saving ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_OPEN,
+          q.op == FILES_FOLDER ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER
+          : saving             ? GTK_FILE_CHOOSER_ACTION_SAVE
+                               : GTK_FILE_CHOOSER_ACTION_OPEN,
           q.cancel, GTK_RESPONSE_CANCEL, q.confirm, GTK_RESPONSE_ACCEPT, NULL);
       gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(f->dialog), TRUE);
       if (saving) {
@@ -367,11 +504,13 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
         gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(f->dialog),
                                                        TRUE);
       }
-      GtkFileFilter *filter = gtk_file_filter_new();
-      for (size_t i = 0; i < q.count; i++) {
-        gtk_file_filter_add_mime_type(filter, q.types[i]);
+      if (q.op != FILES_FOLDER) {
+        GtkFileFilter *filter = gtk_file_filter_new();
+        for (size_t i = 0; i < q.count; i++) {
+          gtk_file_filter_add_mime_type(filter, q.types[i]);
+        }
+        gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(f->dialog), filter);
       }
-      gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(f->dialog), filter);
       g_signal_connect(f->dialog, "response", G_CALLBACK(response), f);
       gtk_widget_show(f->dialog);
       char json[64];
@@ -388,6 +527,7 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
   } else {
     result =
         f->state == CANCELLED ? zx_utf8(r, "{\"state\":\"cancelled\"}")
+        : f->state == FINISHED && f->output->folder ? listing(r, f)
         : f->state == FINISHED
             ? zx_files_done(r, f->output->name, f->output->text ? f->output->text : "",
                             f->output->length)
@@ -406,6 +546,7 @@ static void dispose(void *state) {
     g_main_context_iteration(NULL, TRUE);
   }
   reset(f);
+  output_free(f->folder);
   g_free(f);
 }
 

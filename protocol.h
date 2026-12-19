@@ -8,11 +8,13 @@ enum {
   FILES_IMPORT,
   FILES_EXPORT,
   FILES_POLL,
-  FILES_CANCEL
+  FILES_CANCEL,
+  FILES_FOLDER,
+  FILES_ENTRY
 };
 
 typedef struct {
-  int op, id;
+  int op, id, index;
   size_t limit, length;
   char *title, *confirm, *cancel, *types[8], *name, *text, *root, *suggested;
   size_t count;

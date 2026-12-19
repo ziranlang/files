@@ -10,10 +10,12 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     cancelled: boolean;
     result?: object;
     input?: HTMLInputElement;
+    entries?: File[];
     writer?: any;
     editor?: AbortController;
     importer?: ImportWriter;
   };
+  let folder: Job | undefined;
   const pick = (globalThis as any).ziranPickText;
   let next = 0,
     job: Job | undefined,
@@ -65,6 +67,9 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         q.maxBytes <= (q.op === "importStream" ? 134217728 : 67108864)
       );
     }
+    if (q.op === "folder") {
+      return true;
+    }
     return q.op === "open"
       ? Number.isInteger(q.maxBytes) && q.maxBytes >= 1 && q.maxBytes <= 1048576
       : basename(q.name) && text(q.text, 1048576, true);
@@ -101,11 +106,41 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       q.text = "";
     }
   }
+  async function readText(file: File, maxBytes: number, t: Job) {
+    try {
+      const data = await file.slice(0, maxBytes + 1).arrayBuffer();
+      if (data.byteLength > maxBytes) {
+        settle(t, error("size"));
+        return;
+      }
+      let contents: string;
+      try {
+        contents = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true
+        }).decode(data);
+      } catch {
+        settle(t, error("utf8"));
+        return;
+      }
+      settle(t, { state: "done", name: file.name, text: contents });
+    } catch (e) {
+      settle(t, failure(e));
+    }
+  }
   function open(q: any, t: Job) {
     const input = (t.input = document.createElement("input"));
     Reflect.set(input, Symbol.for("ziran.web.hostNode"), true);
     input.type = "file";
-    input.accept = q.types.join(",");
+    if (q.op === "folder") {
+      if (!("webkitdirectory" in input)) {
+        settle(t, error("unsupported"));
+        return;
+      }
+      input.webkitdirectory = true;
+    } else {
+      input.accept = q.types.join(",");
+    }
     input.hidden = true;
     input.addEventListener("cancel", () => settle(t, { state: "cancelled" }), {
       once: true
@@ -121,6 +156,31 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
             const file = input.files?.[0];
             if (!file) {
               settle(t, { state: "cancelled" });
+              return;
+            }
+            if (q.op === "folder") {
+              const name = file.webkitRelativePath.split("/")[0];
+              t.entries = [];
+              for (const item of Array.from(input.files!)) {
+                if (
+                  item.webkitRelativePath.split("/").length !== 2 ||
+                  item.name.startsWith(".") ||
+                  !text(item.name, 1024)
+                ) {
+                  continue;
+                }
+                if (t.entries.length === 1024) {
+                  settle(t, error("capacity"));
+                  return;
+                }
+                t.entries.push(item);
+              }
+              settle(t, {
+                state: "done",
+                name,
+                text: "",
+                names: t.entries.map((item) => item.name)
+              });
               return;
             }
             if (file.size > q.maxBytes) {
@@ -152,22 +212,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
               settle(t, { state: "done", name: file.name, text: "" });
               return;
             }
-            const data = await file.slice(0, q.maxBytes + 1).arrayBuffer();
-            if (data.byteLength > q.maxBytes) {
-              settle(t, error("size"));
-              return;
-            }
-            let contents: string;
-            try {
-              contents = new TextDecoder("utf-8", {
-                fatal: true,
-                ignoreBOM: true
-              }).decode(data);
-            } catch {
-              settle(t, error("utf8"));
-              return;
-            }
-            settle(t, { state: "done", name: file.name, text: contents });
+            await readText(file, q.maxBytes, t);
           } catch (e) {
             settle(t, failure(e));
           }
@@ -223,9 +268,36 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       }
       if (closed) {
         result = error("closed");
+      } else if (q?.op === "cancel" && folder && folder.id === q.id) {
+        folder = undefined;
+        result = { state: "cancelled" };
+      } else if (q?.op === "entry") {
+        if (
+          !Number.isInteger(q.index) ||
+          q.index < 0 ||
+          !Number.isInteger(q.maxBytes) ||
+          q.maxBytes < 1 ||
+          q.maxBytes > 1048576
+        ) {
+          result = error("request");
+        } else if (
+          job ||
+          !folder ||
+          folder.id !== q.id ||
+          !folder.entries?.[q.index] ||
+          next === 2147483647
+        ) {
+          result = error("unavailable");
+        } else {
+          const t: Job = { id: ++next, cancelled: false };
+          job = t;
+          void readText(folder.entries[q.index], q.maxBytes, t);
+          result = { state: "started", id: t.id };
+        }
       } else if (q?.op === "export") {
         result = error("unsupported");
       } else if (
+        q?.op === "folder" ||
         q?.op === "open" ||
         q?.op === "save" ||
         q?.op === "import" ||
@@ -248,7 +320,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         } else {
           const t: Job = { id: ++next, cancelled: false };
           job = t;
-          if (q.op === "import" || q.op === "importStream") {
+          if (q.op === "folder" || q.op === "import" || q.op === "importStream") {
             open(q, t);
           } else if (typeof pick === "function") {
             void editor(q, t);
@@ -282,6 +354,9 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         }
         result = { state: "cancelled" };
       } else if (job.result) {
+        if (job.entries && "names" in job.result) {
+          folder = job;
+        }
         result = job.result;
         job = undefined;
       } else {
@@ -291,6 +366,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     },
     dispose() {
       closed = true;
+      folder = undefined;
       if (job) {
         job.cancelled = true;
         job.importer?.abort();

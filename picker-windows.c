@@ -296,7 +296,9 @@ static ZxValue call(ZxRuntime *runtime, void *context, ZxValue input) {
     reset(state);
   }
   ZxValue result;
-  if (request.op < FILES_POLL) {
+  if (request.op == FILES_FOLDER || request.op == FILES_ENTRY) {
+    result = zx_files_error(runtime, "unsupported");
+  } else if (request.op < FILES_POLL) {
     if (state->thread) {
       result = zx_files_error(runtime, "busy");
     } else if (state->next == FILES_ID_LIMIT) {

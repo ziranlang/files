@@ -40,10 +40,11 @@ public final class Files {
         volatile boolean cancelled;
         volatile Closeable stream;
         Thread worker;
+        java.util.ArrayList<Uri> entries;
     }
     private final Context context;
     private final AtomicReference<Activity> window;
-    private Job current;
+    private Job current, folder;
     private int next;
     private boolean closed;
     public Files(Context context, AtomicReference<Activity> window) {
@@ -94,9 +95,51 @@ public final class Files {
             job.worker.start();
         }
     }
+    private JSONObject listFolder(Job job, Uri tree) throws Exception {
+        String root = DocumentsContract.getTreeDocumentId(tree);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, root);
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            OpenableColumns.DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+        JSONArray names = new JSONArray();
+        job.entries = new java.util.ArrayList<>();
+        try (Cursor cursor = context.getContentResolver().query(
+                 children, columns, null, null, null, job.signal)) {
+            if (cursor == null)
+                return error("io");
+            while (cursor.moveToNext()) {
+                job.signal.throwIfCanceled();
+                String name = cursor.getString(1);
+                if (name == null || name.startsWith(".")
+                    || name.getBytes(StandardCharsets.UTF_8).length > 1024
+                    || DocumentsContract.Document.MIME_TYPE_DIR.equals(
+                        cursor.getString(2)))
+                    continue;
+                if (names.length() == 1024)
+                    return error("capacity");
+                names.put(name);
+                job.entries.add(DocumentsContract.buildDocumentUriUsingTree(
+                    tree, cursor.getString(0)));
+            }
+        }
+        Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, root);
+        try (Cursor cursor = context.getContentResolver().query(document,
+                 new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null,
+                 job.signal)) {
+            if (cursor == null || !cursor.moveToFirst())
+                return error("io");
+            return state("done")
+                .put("name", cursor.getString(0))
+                .put("text", "")
+                .put("names", names);
+        }
+    }
     private void transfer(Job job, Uri uri) {
         JSONObject result;
         try {
+            if (job.query.getString("op").equals("folder")) {
+                complete(job, listFolder(job, uri));
+                return;
+            }
             String name;
             try (Cursor cursor = context.getContentResolver().query(uri,
                      new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null,
@@ -342,8 +385,29 @@ public final class Files {
                 return error("request").toString();
             JSONObject query = new JSONObject(request);
             String op = query.getString("op");
-            if (op.equals("open") || op.equals("save") || op.equals("import")
-                || op.equals("importStream") || op.equals("export")) {
+            if (op.equals("cancel") && folder != null
+                && folder.id == query.getInt("id")) {
+                folder = null;
+                return state("cancelled").toString();
+            }
+            if (op.equals("entry")) {
+                int index = query.getInt("index");
+                if (current != null || next == Integer.MAX_VALUE || folder == null
+                    || folder.id != query.getInt("id") || index < 0
+                    || index >= folder.entries.size())
+                    return error("unavailable").toString();
+                Uri uri = folder.entries.get(index);
+                Job job = new Job();
+                job.query = query;
+                job.id = ++next;
+                job.worker = new Thread(() -> transfer(job, uri), "ziran-files");
+                current = job;
+                job.worker.start();
+                return state("started").put("id", job.id).toString();
+            }
+            if (op.equals("folder") || op.equals("open") || op.equals("save")
+                || op.equals("import") || op.equals("importStream")
+                || op.equals("export")) {
                 Activity attached = window.get();
                 if (!(attached instanceof ResultHost) || attached.isFinishing())
                     return error("unavailable").toString();
@@ -358,18 +422,25 @@ public final class Files {
                 job.query = query;
                 job.picker = new WeakReference<>(activity);
                 boolean creating = op.equals("save") || op.equals("export");
-                Intent intent = new Intent(creating ? Intent.ACTION_CREATE_DOCUMENT
-                                                    : Intent.ACTION_OPEN_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                JSONArray types = query.getJSONArray("types");
-                String[] mime = new String[types.length()];
-                for (int i = 0; i < mime.length; i++)
-                    mime[i] = types.getString(i);
-                intent.setType(creating ? mime[0] : "*/*");
-                intent.putExtra(Intent.EXTRA_MIME_TYPES, mime);
-                if (creating)
-                    intent.putExtra(Intent.EXTRA_TITLE,
-                        query.getString(op.equals("export") ? "suggested" : "name"));
+                Intent intent;
+                if (op.equals("folder")) {
+                    intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } else {
+                    intent = new Intent(creating ? Intent.ACTION_CREATE_DOCUMENT
+                                                 : Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    JSONArray types = query.getJSONArray("types");
+                    String[] mime = new String[types.length()];
+                    for (int i = 0; i < mime.length; i++)
+                        mime[i] = types.getString(i);
+                    intent.setType(creating ? mime[0] : "*/*");
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, mime);
+                    if (creating)
+                        intent.putExtra(Intent.EXTRA_TITLE,
+                            query.getString(
+                                op.equals("export") ? "suggested" : "name"));
+                }
                 try {
                     job.request = results.registerResult(
                         (code, data) -> selected(job, code, data));
@@ -409,6 +480,8 @@ public final class Files {
             if (job.result == null)
                 return state("pending").toString();
             current = null;
+            if (job.result.has("names"))
+                folder = job;
             return job.result.toString();
         } catch (Exception e) {
             return error("request").toString();
@@ -418,6 +491,7 @@ public final class Files {
         Job job;
         synchronized (this) {
             closed = true;
+            folder = null;
             job = current;
             current = null;
             if (job != null) {

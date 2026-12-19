@@ -19,6 +19,36 @@ destination. Open limits count UTF-8 bytes, from 1 byte to 1 MiB (64 KiB by
 default); saves allow up to 1 MiB. Malformed UTF-8 and oversized input fail
 without delivering partial text. A UTF-8 BOM and embedded NUL are preserved.
 
+## Selected folders
+
+`openFolder(picker)` starts a folder chooser. Keep the returned ID. When
+`poll(id)` succeeds, `name` is the folder label and `names` lists the direct,
+non-hidden files. Folder selection does not read file bodies. The picker MIME
+list applies to single files only. Filter the names in the application and keep
+**original zero-based indices** through sorting, even for equal display names.
+
+`readFolderText(id, index, maxBytes)` starts a separate read. Poll the new
+request ID for the usual text result. Cancel that request to stop a read and
+call `cancel(id)` to discard the listing when leaving the view or changing
+accounts. A new successful folder listing replaces the previous one. No path
+or URI is accepted from the application. Limits are 1,024 files and 1 MiB per
+read. An oversized directory returns `capacity`. Entries may change or disappear
+between selection and reading.
+
+The GTK 3 provider keeps an open directory descriptor, skips symbolic links
+and uses `openat` without following links. Android uses `ACTION_OPEN_DOCUMENT_TREE`
+with child URIs and no persisted permission. Browsers use a directory input
+and retain selected `File` objects until closed. A browser may treat an empty
+folder as cancellation. The Windows provider reports `unsupported` for folders.
+
+The browser and Android pickers already own file handles. The existing BSD-3-Clause
+C99 client and protocol validate requests for all callers. The separate namespace
+module operates under a preconfigured root and cannot grant access to a newly
+chosen folder. Reusing the GTK 3.24 (LGPL) picker and system document services
+keeps the same contract for a bookshelf or a text editor without another dependency.
+
+## File transfers
+
 `transfer.ts` copies whole files between a system picker and a folder the
 caller owns, without passing their bytes through the program.
 `importFile(picker, root, name, maxBytes)` copies the chosen file into

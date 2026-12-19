@@ -1,5 +1,7 @@
 import { service } from "ziran";
 import {
+  zx_files_folder,
+  zx_files_entry,
   zx_files_open_text,
   zx_files_save_text,
   zx_files_poll,
@@ -16,7 +18,7 @@ export interface Picker {
 export type Result =
   | { state: "started"; id: number }
   | { state: "pending" }
-  | { state: "done"; name: string; text: string }
+  | { state: "done"; name: string; text: string; names?: string[] }
   | { state: "cancelled" }
   | { state: "error"; error: string };
 
@@ -36,4 +38,12 @@ export function poll(id: number): Result {
 
 export function cancel(id: number): Result {
   return zx_files_cancel(provider, id) as Result;
+}
+
+export function openFolder(options: Picker): Result {
+  return zx_files_folder(provider, options) as Result;
+}
+
+export function readFolderText(id: number, index: number, maxBytes: number): Result {
+  return zx_files_entry(provider, id, index, maxBytes) as Result;
 }
