@@ -1,7 +1,7 @@
 /* Native picker boundary. Validate direct service calls before allocating
  * the strings and byte buffers owned by the platform worker. */
 #include "request.h"
-#include "zx/json.h"
+#include "../json/host.h"
 #include "../text/ziran_text.h"
 
 #include <stdlib.h>
@@ -27,11 +27,11 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   if (input.type != ZX_STRING || input.heap->length > FILES_MESSAGE_LIMIT) {
     return 0;
   }
-  ZxValue parsed = zx_json_parse(r, input, 1);
-  if (!zx_truth(files_field(r, parsed, "ok"))) {
+  ZiranJsonHostResult parsed = ziran_json_host_read(r, input);
+  if (parsed.error) {
     return 0;
   }
-  ZxValue request = files_field(r, parsed, "value");
+  ZxValue request = parsed.value;
   ZxValue op = files_field(r, request, "op");
   q->op = files_word(op, "folder")         ? FILES_FOLDER
           : files_word(op, "entry")        ? FILES_ENTRY
@@ -115,14 +115,24 @@ int zx_files_utf8(const unsigned char *s, size_t n) {
   return zx_text_utf8_valid(s, n);
 }
 
+/* Replies are raw JSON data. A value with no RFC 8259 form is a defect in
+ * this provider: fail with its name instead of dropping it. */
+static ZxValue files_wire(ZxRuntime *r, ZxValue data) {
+  ZiranJsonHostResult written = ziran_json_host_write(r, data);
+  if (written.error) {
+    zx_error("files JSON data: %s", written.error);
+  }
+  return written.value;
+}
+
 ZxValue zx_files_error(ZxRuntime *r, const char *error) {
   ZxValue keys[] = {zx_utf8(r, "state"), zx_utf8(r, "error")},
           values[] = {zx_utf8(r, "error"), zx_utf8(r, error)};
-  return zx_json_stringify(r, zx_object(r, keys, values, 2));
+  return files_wire(r, zx_object(r, keys, values, 2));
 }
 
 ZxValue zx_files_done(ZxRuntime *r, const char *name, const char *text, size_t n) {
   ZxValue keys[] = {zx_utf8(r, "state"), zx_utf8(r, "name"), zx_utf8(r, "text")},
           values[] = {zx_utf8(r, "done"), zx_utf8(r, name), zx_utf8_bytes(r, text, n)};
-  return zx_json_stringify(r, zx_object(r, keys, values, 3));
+  return files_wire(r, zx_object(r, keys, values, 3));
 }

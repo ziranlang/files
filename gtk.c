@@ -1,6 +1,6 @@
 #include "protocol.h"
 #include "../host/services.h"
-#include "zx/json.h"
+#include "../json/host.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -295,6 +295,16 @@ static void read_entry(Work *w, Output *o, GCancellable *cancel) {
   }
 }
 
+/* Replies are raw JSON data. A value with no RFC 8259 form is a defect in
+ * this provider: fail with its name instead of dropping it. */
+static ZxValue files_wire(ZxRuntime *r, ZxValue data) {
+  ZiranJsonHostResult written = ziran_json_host_write(r, data);
+  if (written.error) {
+    zx_error("files JSON data: %s", written.error);
+  }
+  return written.value;
+}
+
 static ZxValue listing(ZxRuntime *r, Files *f) {
   output_free(f->folder);
   f->folder = f->output;
@@ -309,7 +319,7 @@ static ZxValue listing(ZxRuntime *r, Files *f) {
                     zx_utf8(r, "names")};
   ZxValue values[] = {zx_utf8(r, "done"), zx_utf8(r, f->folder->name), zx_utf8(r, ""),
                       names};
-  return zx_json_stringify(r, zx_object(r, keys, values, 4));
+  return files_wire(r, zx_object(r, keys, values, 4));
 }
 
 static void worker(GTask *task, void *source, void *data, GCancellable *cancel) {
