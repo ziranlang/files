@@ -313,7 +313,7 @@ static ZxValue listing(ZxRuntime *r, Files *f) {
   ZxValue names = zx_array(r, NULL, 0);
   for (guint i = 0; i < f->folder->names->len; i++) {
     ZxValue name = zx_utf8(r, g_ptr_array_index(f->folder->names, i));
-    zx_method(r, names, zx_utf8(r, "push"), &name, 1);
+    zx_array_push(r, names, name);
   }
   ZxValue keys[] = {zx_utf8(r, "state"), zx_utf8(r, "name"), zx_utf8(r, "text"),
                     zx_utf8(r, "names")};
