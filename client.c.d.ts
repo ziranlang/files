@@ -42,7 +42,6 @@ export function zx_files_import_photos(
   provider: Provider,
   options: unknown,
   root: string,
-  name: string,
   count: number,
   edge: number,
   preview: number,

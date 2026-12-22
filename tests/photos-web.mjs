@@ -18,6 +18,11 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
+  // Checksums need a secure page.
+  await page.route("https://photos.test/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html>" })
+  );
+  await page.goto("https://photos.test/");
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const started = page.waitForEvent("filechooser");
   await page.evaluate(() => {
@@ -38,7 +43,6 @@ try {
       cancel: "Cancel",
       types: ["image/*"],
       root: "/data",
-      name: "out",
       count: 20,
       edge: 2560,
       preview: 512,

@@ -237,12 +237,9 @@ static inline int files_root(FilesValue value) {
   return 1;
 }
 
-/* Room for the number and ending of each written file. */
-static inline int files_photos(FilesValue root, FilesValue name, FilesValue count,
-                               FilesValue edge, FilesValue preview,
-                               FilesValue quality) {
-  return files_root(root) && files_basename(name) && files_text(name, 200, 0) &&
-         files_integer(count, 1, FILES_PHOTO_COUNT) &&
+static inline int files_photos(FilesValue root, FilesValue count, FilesValue edge,
+                               FilesValue preview, FilesValue quality) {
+  return files_root(root) && files_integer(count, 1, FILES_PHOTO_COUNT) &&
          files_integer(edge, 64, FILES_PHOTO_EDGE) &&
          files_integer(preview, 32, FILES_PHOTO_EDGE) && files_integer(quality, 1, 100);
 }

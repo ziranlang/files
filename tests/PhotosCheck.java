@@ -15,16 +15,15 @@ public final class PhotosCheck {
         android.os.Looper.prepareMainLooper();
         Class<?> thread = Class.forName("android.app.ActivityThread");
         Object system = thread.getMethod("systemMain").invoke(null);
-        Context context =
-            (Context) thread.getMethod("getSystemContext").invoke(system);
+        Context context = (Context) thread.getMethod("getSystemContext").invoke(system);
         JSONObject query = new JSONObject()
                                .put("root", args[0])
-                               .put("name", "out")
                                .put("edge", 2560)
                                .put("preview", 512)
                                .put("quality", 85);
         List<Uri> uris = new ArrayList<>();
-        for (int i = 1; i < args.length; i++) uris.add(Uri.fromFile(new File(args[i])));
+        for (int i = 1; i < args.length; i++)
+            uris.add(Uri.fromFile(new File(args[i])));
         long[] peak = {0}, start = {System.nanoTime()};
         Photos photos = new Photos(context, query, new Photos.Progress() {
             public boolean cancelled() {

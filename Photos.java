@@ -13,10 +13,13 @@ import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
@@ -42,7 +45,6 @@ final class Photos {
 
     private final Context context;
     private final File root;
-    private final String name;
     private final int edge, preview, quality;
     private final Progress progress;
     private final List<File> written = new ArrayList<>();
@@ -51,7 +53,6 @@ final class Photos {
         this.context = context;
         this.progress = progress;
         root = new File(query.getString("root"));
-        name = query.getString("name");
         edge = query.getInt("edge");
         preview = query.getInt("preview");
         quality = query.getInt("quality");
@@ -94,7 +95,7 @@ final class Photos {
             int before = written.size();
             String reason = null;
             try {
-                one(uris.get(i), name + "-" + i, item);
+                one(uris.get(i), item);
             } catch (Failure e) {
                 reason = e.getMessage();
             } catch (OutOfMemoryError e) {
@@ -125,7 +126,7 @@ final class Photos {
             written.remove(written.size() - 1).delete();
     }
 
-    private void one(Uri uri, String base, JSONObject item)
+    private void one(Uri uri, JSONObject item)
         throws Failure, IOException, JSONException {
         // The decoder reads the picture more than once.
         File source = File.createTempFile(".import-", ".tmp", root);
@@ -133,14 +134,12 @@ final class Photos {
         try {
             copy(uri, source);
             image = decode(source.getPath());
-            item.put("photo",
-                store(image, base + ".jpg", image.getWidth(), image.getHeight()));
+            item.put("photo", store(image, image.getWidth(), image.getHeight()));
             image = reduced(image, preview);
             float scale = Math.min(
                 1f, preview / (float) Math.max(image.getWidth(), image.getHeight()));
             item.put("preview",
-                store(image, base + "-preview.jpg",
-                    Math.max(1, Math.round(image.getWidth() * scale)),
+                store(image, Math.max(1, Math.round(image.getWidth() * scale)),
                     Math.max(1, Math.round(image.getHeight() * scale))));
         } finally {
             if (image != null)
@@ -274,31 +273,52 @@ final class Photos {
         }
     }
 
-    private JSONObject store(Bitmap image, String file, int width, int height)
+    /** Keeps the same picture once, under the SHA-256 of its bytes. */
+    private JSONObject store(Bitmap image, int width, int height)
         throws IOException, JSONException {
-        File temporary = File.createTempFile(".import-", ".tmp", root);
-        File target = new File(root, file);
         Bitmap picture = image.getWidth() == width && image.getHeight() == height
             ? image
             : Bitmap.createScaledBitmap(image, width, height, true);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try {
-            try (FileOutputStream output = new FileOutputStream(temporary)) {
-                if (!picture.compress(Bitmap.CompressFormat.JPEG, quality, output))
-                    throw new IOException("Cannot write picture");
-                output.getFD().sync();
-            }
-            if (!temporary.renameTo(target))
-                throw new IOException("Cannot name picture");
-            written.add(target);
+            if (!picture.compress(Bitmap.CompressFormat.JPEG, quality, bytes))
+                throw new IOException("Cannot write picture");
         } finally {
             if (picture != image)
                 picture.recycle();
-            temporary.delete();
+        }
+        byte[] jpeg = bytes.toByteArray();
+        File target = new File(root, sha256(jpeg) + ".jpg");
+        if (!target.exists()) {
+            File temporary = File.createTempFile(".import-", ".tmp", root);
+            try {
+                try (FileOutputStream output = new FileOutputStream(temporary)) {
+                    output.write(jpeg);
+                    output.getFD().sync();
+                }
+                if (!temporary.renameTo(target))
+                    throw new IOException("Cannot name picture");
+                written.add(target);
+            } finally {
+                temporary.delete();
+            }
         }
         return new JSONObject()
-            .put("file", file)
+            .put("file", target.getName())
             .put("width", width)
             .put("height", height)
-            .put("bytes", target.length());
+            .put("bytes", jpeg.length);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            StringBuilder hex = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes))
+                hex.append(Character.forDigit((b >> 4) & 15, 16))
+                    .append(Character.forDigit(b & 15, 16));
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

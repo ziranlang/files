@@ -89,16 +89,14 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
     }
   } else if (q->op == FILES_PHOTOS) {
     ZxValue root = files_field(r, request, "root");
-    ZxValue name = files_field(r, request, "name");
     ZxValue count = files_field(r, request, "count");
     ZxValue edge = files_field(r, request, "edge");
     ZxValue preview = files_field(r, request, "preview");
     ZxValue quality = files_field(r, request, "quality");
-    if (!files_photos(root, name, count, edge, preview, quality)) {
+    if (!files_photos(root, count, edge, preview, quality)) {
       return 0;
     }
     q->root = zx_to_utf8(r, root);
-    q->name = zx_to_utf8(r, name);
     q->photos = (int)count.number;
     q->edge = (int)edge.number;
     q->preview = (int)preview.number;

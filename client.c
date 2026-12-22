@@ -228,8 +228,8 @@ zx_value zx_files_export_file(zx_value transport, zx_value options, zx_value roo
 }
 
 zx_value zx_files_import_photos(zx_value transport, zx_value options, zx_value root,
-                                zx_value name, zx_value count, zx_value edge,
-                                zx_value preview, zx_value quality) {
+                                zx_value count, zx_value edge, zx_value preview,
+                                zx_value quality) {
   if (!record(options)) {
     return failure("request");
   }
@@ -241,11 +241,10 @@ zx_value zx_files_import_photos(zx_value transport, zx_value options, zx_value r
   set(labels, "cancel", get(options, "cancel"));
   set(labels, "types", types);
   zx_value request = picker("photos", labels);
-  if (!zxv_truth(request) || !files_photos(root, name, count, edge, preview, quality)) {
+  if (!zxv_truth(request) || !files_photos(root, count, edge, preview, quality)) {
     return failure("request");
   }
   set(request, "root", root);
-  set(request, "name", name);
   set(request, "count", count);
   set(request, "edge", edge);
   set(request, "preview", preview);

@@ -76,8 +76,6 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       Number.isInteger(n) && n >= min && n <= max;
     if (q.op === "photos") {
       return (
-        basename(q.name) &&
-        text(q.name, 200) &&
         text(q.root, 4096) &&
         between(q.count, 1, 20) &&
         between(q.edge, 64, 4096) &&
@@ -144,7 +142,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     }
   }
   /** Draws IMAGE no longer than EDGE and writes it as a JPEG. */
-  async function store(image: ImageBitmap, q: any, name: string, edge: number, t: Job) {
+  async function store(image: ImageBitmap, q: any, edge: number, t: Job) {
     const scale = Math.min(1, edge / Math.max(image.width, image.height));
     const canvas = document.createElement("canvas");
     Reflect.set(canvas, Symbol.for("ziran.web.hostNode"), true);
@@ -164,6 +162,9 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       throw Error("io");
     }
     const data = new Uint8Array(await jpeg.arrayBuffer());
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+    const hash = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+    const name = `${hash}.jpg`;
     if (t.cancelled || closed) {
       throw Error("cancelled");
     }
@@ -184,7 +185,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     const items: object[] = [];
     t.count = files.length;
     t.ready = 0;
-    for (const [i, file] of files.entries()) {
+    for (const file of files) {
       if (t.cancelled || closed) {
         break;
       }
@@ -203,8 +204,8 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       }
       try {
         items.push({
-          photo: await store(image, q, `${q.name}-${i}.jpg`, q.edge, t),
-          preview: await store(image, q, `${q.name}-${i}-preview.jpg`, q.preview, t)
+          photo: await store(image, q, q.edge, t),
+          preview: await store(image, q, q.preview, t)
         });
       } catch {
         t.importer?.abort();

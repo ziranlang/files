@@ -126,7 +126,7 @@ static GdkPixbuf *flat(GdkPixbuf *image, int edge) {
   return out;
 }
 
-static int store(GdkPixbuf *image, int root, const char *name, int edge, int quality,
+static int store(GdkPixbuf *image, int root, int edge, int quality,
                  FilesPhotoFile *file, const char **error) {
   GdkPixbuf *picture = flat(image, edge);
   gchar *bytes = NULL, level[8], temporary[64];
@@ -134,7 +134,13 @@ static int store(GdkPixbuf *image, int root, const char *name, int edge, int qua
   g_snprintf(level, sizeof level, "%d", quality);
   int saved = picture && gdk_pixbuf_save_to_buffer(picture, &bytes, &length, "jpeg",
                                                    NULL, "quality", level, NULL);
-  int fd = saved ? files_temporary(root, temporary) : -1;
+  char *hash =
+      saved ? g_compute_checksum_for_data(G_CHECKSUM_SHA256, (guchar *)bytes, length)
+            : NULL;
+  char *name = g_strconcat(hash ? hash : "", ".jpg", NULL);
+  int there = hash && !faccessat(root, name, F_OK, AT_SYMLINK_NOFOLLOW);
+  int fd = hash && !there ? files_temporary(root, temporary) : -1;
+  g_free(hash);
   if (fd >= 0) {
     saved = files_write(fd, bytes, length) && !fsync(fd);
     saved = !close(fd) && saved && !renameat(root, temporary, root, name);
@@ -142,33 +148,29 @@ static int store(GdkPixbuf *image, int root, const char *name, int edge, int qua
       unlinkat(root, temporary, 0);
     }
   } else {
-    saved = 0;
+    saved = there;
   }
   if (saved) {
     *file = (FilesPhotoFile){g_strdup(name), gdk_pixbuf_get_width(picture),
-                             gdk_pixbuf_get_height(picture), length};
+                             gdk_pixbuf_get_height(picture), length, !there};
   } else {
     *error = "io";
   }
+  g_free(name);
   g_free(bytes);
   g_clear_object(&picture);
   return saved;
 }
 
-int files_photo_prepare(GFile *source, int root, const char *name, int edge,
-                        int preview, int quality, FilesPhoto *out,
-                        GCancellable *cancel) {
+int files_photo_prepare(GFile *source, int root, int edge, int preview, int quality,
+                        FilesPhoto *out, GCancellable *cancel) {
   *out = (FilesPhoto){0};
   GdkPixbuf *image = decode(source, edge, &out->error, cancel);
   if (!image) {
     return 0;
   }
-  char *large = g_strdup_printf("%s.jpg", name);
-  char *small = g_strdup_printf("%s-preview.jpg", name);
-  int ok = store(image, root, large, edge, quality, &out->photo, &out->error) &&
-           store(image, root, small, preview, quality, &out->preview, &out->error);
-  g_free(large);
-  g_free(small);
+  int ok = store(image, root, edge, quality, &out->photo, &out->error) &&
+           store(image, root, preview, quality, &out->preview, &out->error);
   g_object_unref(image);
   if (!ok) {
     files_photo_clear(out, root, 1);
@@ -179,7 +181,7 @@ int files_photo_prepare(GFile *source, int root, const char *name, int edge,
 void files_photo_clear(FilesPhoto *photo, int root, int remove) {
   FilesPhotoFile *files[] = {&photo->photo, &photo->preview};
   for (int i = 0; i < 2; i++) {
-    if (remove && files[i]->name) {
+    if (remove && files[i]->name && files[i]->added) {
       unlinkat(root, files[i]->name, 0);
     }
     g_clear_pointer(&files[i]->name, g_free);

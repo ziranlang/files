@@ -4,6 +4,7 @@ Run: python3 modules/files/tests/photos.py [--web | --android SERIAL]. Needs Pil
 window opens. Android runs the provider's class in a shell process and installs nothing.
 """
 import argparse
+import hashlib
 import os
 import resource
 import subprocess
@@ -58,7 +59,7 @@ def android(serial, folder, root, sources):
     finally:
         subprocess.run([*adb, 'shell', f'rm -rf {there}'], check=True)
     note = ', '.join(line for line in lines if line.startswith(('time', 'memory')))
-    return [line for line in lines if line.startswith(('out', 'error'))], note
+    return [line for line in lines if not line.startswith(('time', 'memory'))], note
 
 
 def web(root, sources):
@@ -104,16 +105,18 @@ def samples(folder):
 
 
 def check(lines, root, cut):
-    size = {line.split()[0]: line.split() for line in lines if line[:5] != 'error'}
+    size = [line.split() for line in lines]
     expected = [(1920, 2560, 384, 512), (300, 200, 300, 200), (2560, 144, 512, 29),
                 (2560, 1920, 512, 384)] + [(1920, 2560, 384, 512)] * cut
     for i, wanted in enumerate(expected):
-        found = size[f'out-{i}.jpg']
+        found = size[i]
         assert tuple(map(int, found[1:3] + found[5:7])) == wanted, (i, lines)
     assert lines[5:7] == ['error format'] * 2 and lines[-1] == 'error io', lines
     assert cut or lines[4] == 'error format', lines
-    assert len(list(root.iterdir())) == 20 + 2 * cut, list(root.iterdir())
+    names = {name for found in size if len(found) == 8 for name in found[::4]}
+    assert names == {path.name for path in root.iterdir()}, lines
     for path in root.iterdir():
+        assert path.name == hashlib.sha256(path.read_bytes()).hexdigest() + '.jpg', path
         picture = Image.open(path)
         assert picture.format == 'JPEG' and picture.mode == 'RGB', path
         assert not picture.getexif() and b'Secret' not in path.read_bytes(), path
@@ -127,12 +130,11 @@ def check(lines, root, cut):
         assert len(found) == 1, (name, found)
         return found[0]
 
-    for name in ('out-0.jpg', 'out-0-preview.jpg'):
-        assert red(name) == (1, 0), name
+    assert red(size[0][0]) == red(size[0][4]) == (1, 0), lines
     turns = {7: (1, 0), 8: (1, 1), 9: (0, 1), 10: (0, 0), 11: (1, 1), 12: (0, 1)}
     for i, wanted in turns.items():
-        assert red(f'out-{i}.jpg') == wanted, (i, red(f'out-{i}.jpg'))
-    assert min(Image.open(root / 'out-1.jpg').getpixel((250, 100))) > 250
+        assert red(size[i][0]) == wanted, (i, red(size[i][0]))
+    assert min(Image.open(root / size[1][0]).getpixel((250, 100))) > 250
 
 
 parser = argparse.ArgumentParser(description=__doc__)

@@ -166,10 +166,8 @@ static void import_photos(Work *w, Output *o, GCancellable *cancel) {
   o->photos = g_new0(FilesPhoto, g_slist_length(w->files));
   for (GSList *at = w->files; at && !g_cancellable_is_cancelled(cancel);
        at = at->next) {
-    char *name = g_strdup_printf("%s-%d", w->name, o->count);
-    files_photo_prepare(at->data, root, name, w->edge, w->preview, w->quality,
+    files_photo_prepare(at->data, root, w->edge, w->preview, w->quality,
                         &o->photos[o->count++], cancel);
-    g_free(name);
     g_atomic_int_inc(w->ready);
   }
   fsync(root);

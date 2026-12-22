@@ -19,10 +19,10 @@ function same(what: string, value: unknown, expected: unknown) {
 }
 
 const started = answer('{"state":"started","id":4}');
-const ask = (root: string, name: string, count: number, edge = 2560, quality = 85) =>
-  zx_files_import_photos(started, labels, root, name, count, edge, 512, quality);
+const ask = (root: string, count: number, edge = 2560, quality = 85) =>
+  zx_files_import_photos(started, labels, root, count, edge, 512, quality);
 
-same("start", ask("/data/library", "entry", 5), { state: "started", id: 4 });
+same("start", ask("/data/library", 5), { state: "started", id: 4 });
 same("request", JSON.parse(asked), {
   op: "photos",
   title: "Photos",
@@ -30,19 +30,17 @@ same("request", JSON.parse(asked), {
   cancel: "Cancel",
   types: ["image/*"],
   root: "/data/library",
-  name: "entry",
   count: 5,
   edge: 2560,
   preview: 512,
   quality: 85
 });
 const refused = { state: "error", error: "request" };
-same("relative folder", ask("library", "entry", 5), refused);
-same("path as a name", ask("/data", "../entry", 5), refused);
-same("no pictures", ask("/data", "entry", 0), refused);
-same("too many", ask("/data", "entry", 21), refused);
-same("too large", ask("/data", "entry", 1, 5000), refused);
-same("quality", ask("/data", "entry", 1, 2560, 101), refused);
+same("relative folder", ask("library", 5), refused);
+same("no pictures", ask("/data", 0), refused);
+same("too many", ask("/data", 21), refused);
+same("too large", ask("/data", 1, 5000), refused);
+same("quality", ask("/data", 1, 2560, 101), refused);
 
 const poll = (reply: string) => zx_files_poll_photos(answer(reply), 4);
 const file = '{"file":"entry-0.jpg","width":2560,"height":1920,"bytes":700000}';

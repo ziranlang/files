@@ -20,7 +20,7 @@ export interface PhotoOptions {
   quality: number;
 }
 
-/** A JPEG in the caller's folder. */
+/** A JPEG in the caller's folder, named after its content: `SHA256.jpg`. */
 export interface PhotoFile {
   file: string;
   width: number;
@@ -47,20 +47,18 @@ const provider = service("files");
 
 /**
  * Lets somebody choose pictures and writes an upright JPEG of each, without location or
- * other metadata, into ROOT as `NAME-0.jpg` with a small `NAME-0-preview.jpg`, and so on.
- * The chosen files stay as they are.
+ * other metadata, and a small copy into ROOT. A file that is already there stays, so the
+ * same picture is kept once. The chosen files stay as they are.
  */
 export function importPhotos(
   picker: PhotoPicker,
   root: string,
-  name: string,
   options: PhotoOptions
 ): PhotosResult {
   return zx_files_import_photos(
     provider,
     picker,
     root,
-    name,
     options.count,
     options.edge,
     options.preview,
@@ -72,7 +70,7 @@ export function poll(id: number): PhotosResult {
   return zx_files_poll_photos(provider, id) as PhotosResult;
 }
 
-/** Also removes what was already written. */
+/** Also removes what this choice has already written. */
 export function cancel(id: number): PhotosResult {
   return zx_files_cancel(provider, id) as PhotosResult;
 }
