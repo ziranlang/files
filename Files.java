@@ -41,6 +41,8 @@ public final class Files {
         volatile Closeable stream;
         Thread worker;
         java.util.ArrayList<Uri> entries;
+        Photos photos;
+        volatile int ready, count;
     }
     private final Context context;
     private final AtomicReference<Activity> window;
@@ -86,6 +88,17 @@ public final class Files {
                 complete(job, state("cancelled"));
                 return;
             }
+            if (job.photos != null) {
+                java.util.List<Uri> uris = Photos.chosen(data, job.count);
+                if (uris.isEmpty()) {
+                    complete(job, error("io"));
+                    return;
+                }
+                job.count = uris.size();
+                job.worker = new Thread(() -> preparePhotos(job, uris), "ziran-files");
+                job.worker.start();
+                return;
+            }
             Uri uri = data == null ? null : data.getData();
             if (uri == null) {
                 complete(job, error("io"));
@@ -93,6 +106,33 @@ public final class Files {
             }
             job.worker = new Thread(() -> transfer(job, uri), "ziran-files");
             job.worker.start();
+        }
+    }
+    private Photos photos(Job job) throws Exception {
+        return new Photos(context, job.query, new Photos.Progress() {
+            public boolean cancelled() {
+                return job.cancelled;
+            }
+            public void ready(int count) {
+                job.ready = count;
+            }
+        });
+    }
+    private void preparePhotos(Job job, java.util.List<Uri> uris) {
+        JSONObject result;
+        try {
+            JSONArray photos = job.photos.prepare(uris);
+            result = photos == null ? state("cancelled")
+                                    : state("done").put("photos", photos);
+        } catch (Exception e) {
+            job.photos.discard();
+            result = error("io");
+        }
+        synchronized (this) {
+            // Nobody will hear of pictures that arrive after a cancellation.
+            if (job.cancelled || closed)
+                job.photos.discard();
+            complete(job, result);
         }
     }
     private JSONObject listFolder(Job job, Uri tree) throws Exception {
@@ -406,8 +446,8 @@ public final class Files {
                 return state("started").put("id", job.id).toString();
             }
             if (op.equals("folder") || op.equals("open") || op.equals("save")
-                || op.equals("import") || op.equals("importStream")
-                || op.equals("export")) {
+                || op.equals("photos") || op.equals("import")
+                || op.equals("importStream") || op.equals("export")) {
                 Activity attached = window.get();
                 if (!(attached instanceof ResultHost) || attached.isFinishing())
                     return error("unavailable").toString();
@@ -423,7 +463,11 @@ public final class Files {
                 job.picker = new WeakReference<>(activity);
                 boolean creating = op.equals("save") || op.equals("export");
                 Intent intent;
-                if (op.equals("folder")) {
+                if (op.equals("photos")) {
+                    job.photos = photos(job);
+                    job.count = query.getInt("count");
+                    intent = Photos.picker(job.count);
+                } else if (op.equals("folder")) {
                     intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 } else {
@@ -472,13 +516,21 @@ public final class Files {
                     current = null;
                 } else {
                     interrupt(job);
-                    if (job.result != null)
+                    if (job.result != null) {
                         current = null;
+                        if (job.photos != null)
+                            job.photos.discard();
+                    }
                 }
                 return state("cancelled").toString();
             }
             if (job.result == null)
-                return state("pending").toString();
+                return job.photos == null || job.worker == null
+                    ? state("pending").toString()
+                    : state("pending")
+                          .put("ready", job.ready)
+                          .put("count", job.count)
+                          .toString();
             current = null;
             if (job.result.has("names"))
                 folder = job;

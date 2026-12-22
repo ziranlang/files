@@ -14,6 +14,8 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     writer?: any;
     editor?: AbortController;
     importer?: ImportWriter;
+    ready?: number;
+    count?: number;
   };
   let folder: Job | undefined;
   const pick = (globalThis as any).ziranPickText;
@@ -69,6 +71,19 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     }
     if (q.op === "folder") {
       return true;
+    }
+    const between = (n: any, min: number, max: number) =>
+      Number.isInteger(n) && n >= min && n <= max;
+    if (q.op === "photos") {
+      return (
+        basename(q.name) &&
+        text(q.name, 200) &&
+        text(q.root, 4096) &&
+        between(q.count, 1, 20) &&
+        between(q.edge, 64, 4096) &&
+        between(q.preview, 32, 4096) &&
+        between(q.quality, 1, 100)
+      );
     }
     return q.op === "open"
       ? Number.isInteger(q.maxBytes) && q.maxBytes >= 1 && q.maxBytes <= 1048576
@@ -128,6 +143,79 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       settle(t, failure(e));
     }
   }
+  /** Draws IMAGE no longer than EDGE and writes it as a JPEG. */
+  async function store(image: ImageBitmap, q: any, name: string, edge: number, t: Job) {
+    const scale = Math.min(1, edge / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    Reflect.set(canvas, Symbol.for("ziran.web.hostNode"), true);
+    const width = (canvas.width = Math.max(1, Math.round(image.width * scale)));
+    const height = (canvas.height = Math.max(1, Math.round(image.height * scale)));
+    const context = canvas.getContext("2d")!;
+    // White shows through transparent parts, as on paper.
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, width, height);
+    const jpeg = await new Promise<Blob | null>((done) =>
+      canvas.toBlob(done, "image/jpeg", q.quality / 100)
+    );
+    canvas.width = canvas.height = 0;
+    if (!jpeg) {
+      throw Error("io");
+    }
+    const data = new Uint8Array(await jpeg.arrayBuffer());
+    if (t.cancelled || closed) {
+      throw Error("cancelled");
+    }
+    const writer: ImportWriter = host!.native("files.importWriter")(
+      q.root,
+      name,
+      67108864
+    );
+    t.importer = writer;
+    for (let at = 0; at < data.length; at += 65536) {
+      writer.write(Array.from(data.subarray(at, at + 65536)));
+    }
+    writer.finish();
+    t.importer = undefined;
+    return { file: name, width, height, bytes: data.length };
+  }
+  async function photos(files: File[], q: any, t: Job) {
+    const items: object[] = [];
+    t.count = files.length;
+    t.ready = 0;
+    for (const [i, file] of files.entries()) {
+      if (t.cancelled || closed) {
+        break;
+      }
+      let image: ImageBitmap | undefined;
+      try {
+        if (file.size > 134217728) {
+          items.push({ error: "size" });
+          continue;
+        }
+        image = await createImageBitmap(file, { imageOrientation: "from-image" });
+      } catch {
+        items.push({ error: "format" });
+        continue;
+      } finally {
+        t.ready++;
+      }
+      try {
+        items.push({
+          photo: await store(image, q, `${q.name}-${i}.jpg`, q.edge, t),
+          preview: await store(image, q, `${q.name}-${i}-preview.jpg`, q.preview, t)
+        });
+      } catch {
+        t.importer?.abort();
+        t.importer = undefined;
+        items.push({ error: "io" });
+      } finally {
+        image.close();
+      }
+    }
+    settle(t, { state: "done", photos: items });
+  }
   function open(q: any, t: Job) {
     const input = (t.input = document.createElement("input"));
     Reflect.set(input, Symbol.for("ziran.web.hostNode"), true);
@@ -140,6 +228,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       input.webkitdirectory = true;
     } else {
       input.accept = q.types.join(",");
+      input.multiple = q.op === "photos" && q.count > 1;
     }
     input.hidden = true;
     input.addEventListener("cancel", () => settle(t, { state: "cancelled" }), {
@@ -156,6 +245,10 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
             const file = input.files?.[0];
             if (!file) {
               settle(t, { state: "cancelled" });
+              return;
+            }
+            if (q.op === "photos") {
+              await photos(Array.from(input.files!).slice(0, q.count), q, t);
               return;
             }
             if (q.op === "folder") {
@@ -301,7 +394,8 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         q?.op === "open" ||
         q?.op === "save" ||
         q?.op === "import" ||
-        q?.op === "importStream"
+        q?.op === "importStream" ||
+        q?.op === "photos"
       ) {
         if (!valid(q)) {
           result = error("request");
@@ -309,7 +403,10 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
           result = error("busy");
         } else if (next === 2147483647) {
           result = error("capacity");
-        } else if ((q.op === "import" || q.op === "importStream") && !host) {
+        } else if (
+          (q.op === "import" || q.op === "importStream" || q.op === "photos") &&
+          !host
+        ) {
           result = error("unavailable");
         } else if (
           typeof pick !== "function" &&
@@ -320,7 +417,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         } else {
           const t: Job = { id: ++next, cancelled: false };
           job = t;
-          if (q.op === "folder" || q.op === "import" || q.op === "importStream") {
+          if (["folder", "import", "importStream", "photos"].includes(q.op)) {
             open(q, t);
           } else if (typeof pick === "function") {
             void editor(q, t);
@@ -360,7 +457,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         result = job.result;
         job = undefined;
       } else {
-        result = { state: "pending" };
+        result = { state: "pending", ready: job.ready, count: job.count };
       }
       return JSON.stringify(result);
     },

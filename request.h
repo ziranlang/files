@@ -11,6 +11,8 @@
 #define FILES_PATH_LIMIT 4096
 #define FILES_MESSAGE_LIMIT 6300000
 #define FILES_ID_LIMIT 2147483647
+#define FILES_PHOTO_COUNT 20
+#define FILES_PHOTO_EDGE 4096
 
 /* The same field rules run in the ZX client and at the host boundary. Only
  * the representation of strings, arrays and numbers differs. */
@@ -233,6 +235,16 @@ static inline int files_root(FilesValue value) {
     }
   }
   return 1;
+}
+
+/* Room for the number and ending of each written file. */
+static inline int files_photos(FilesValue root, FilesValue name, FilesValue count,
+                               FilesValue edge, FilesValue preview,
+                               FilesValue quality) {
+  return files_root(root) && files_basename(name) && files_text(name, 200, 0) &&
+         files_integer(count, 1, FILES_PHOTO_COUNT) &&
+         files_integer(edge, 64, FILES_PHOTO_EDGE) &&
+         files_integer(preview, 32, FILES_PHOTO_EDGE) && files_integer(quality, 1, 100);
 }
 
 static inline int files_transfer(FilesValue root, FilesValue name, FilesValue suggested,

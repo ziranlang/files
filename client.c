@@ -80,6 +80,61 @@ static zx_value invoke(zx_value transport, zx_value request) {
   return failure("protocol");
 }
 
+static int photo_file(zx_value file) {
+  return record(file) && files_basename(get(file, "file")) &&
+         files_integer(get(file, "width"), 1, FILES_PHOTO_EDGE) &&
+         files_integer(get(file, "height"), 1, FILES_PHOTO_EDGE) &&
+         files_integer(get(file, "bytes"), 1, FILES_BINARY_LIMIT);
+}
+
+/* The answer of a finished or running choice of pictures. */
+static zx_value photos_reply(zx_value transport, zx_value request) {
+  zx_value reply = zxv_call1(transport, zxv_json_stringify(request));
+  if (zxv_equal(reply, zxv_undefined())) {
+    return failure("unavailable");
+  }
+  if (!zxv_is_string(reply) || zxv_length(reply) > FILES_MESSAGE_LIMIT) {
+    return failure("protocol");
+  }
+  zx_value parsed = zxv_json_parse_safe(reply);
+  zx_value body = get(parsed, "value");
+  if (!zxv_truth(get(parsed, "ok")) || !record(body)) {
+    return failure("protocol");
+  }
+  zx_value state = get(body, "state");
+  zx_value value = result(state);
+  if (files_word(state, "cancelled")) {
+    return value;
+  }
+  if (files_word(state, "error") && zxv_is_string(get(body, "error"))) {
+    set(value, "error", get(body, "error"));
+    return value;
+  }
+  if (files_word(state, "pending")) {
+    zx_value ready = get(body, "ready"), count = get(body, "count");
+    int known = files_integer(ready, 0, FILES_PHOTO_COUNT) &&
+                files_integer(count, 0, FILES_PHOTO_COUNT);
+    set(value, "ready", known ? ready : zxv_number(0));
+    set(value, "count", known ? count : zxv_number(0));
+    return value;
+  }
+  zx_value photos = get(body, "photos");
+  if (!files_word(state, "done") || !zxv_is_array(photos) || !zxv_length(photos) ||
+      zxv_length(photos) > FILES_PHOTO_COUNT) {
+    return failure("protocol");
+  }
+  for (int i = 0; i < zxv_length(photos); i++) {
+    zx_value item = zxv_get(photos, zxv_number(i));
+    if (!record(item) ||
+        (!zxv_is_string(get(item, "error")) &&
+         (!photo_file(get(item, "photo")) || !photo_file(get(item, "preview"))))) {
+      return failure("protocol");
+    }
+  }
+  set(value, "photos", photos);
+  return value;
+}
+
 static zx_value picker_types(zx_value types) {
   if (!record(types)) {
     return types;
@@ -170,6 +225,42 @@ zx_value zx_files_import_stream(zx_value transport, zx_value options, zx_value r
 zx_value zx_files_export_file(zx_value transport, zx_value options, zx_value root,
                               zx_value name, zx_value suggested, zx_value limit) {
   return transfer(transport, options, root, name, suggested, limit, 1, 0);
+}
+
+zx_value zx_files_import_photos(zx_value transport, zx_value options, zx_value root,
+                                zx_value name, zx_value count, zx_value edge,
+                                zx_value preview, zx_value quality) {
+  if (!record(options)) {
+    return failure("request");
+  }
+  zx_value types = zxv_array();
+  zxv_set(types, zxv_number(0), zxv_string("image/*"));
+  zx_value labels = zxv_object();
+  set(labels, "title", get(options, "title"));
+  set(labels, "confirm", get(options, "confirm"));
+  set(labels, "cancel", get(options, "cancel"));
+  set(labels, "types", types);
+  zx_value request = picker("photos", labels);
+  if (!zxv_truth(request) || !files_photos(root, name, count, edge, preview, quality)) {
+    return failure("request");
+  }
+  set(request, "root", root);
+  set(request, "name", name);
+  set(request, "count", count);
+  set(request, "edge", edge);
+  set(request, "preview", preview);
+  set(request, "quality", quality);
+  return invoke(transport, request);
+}
+
+zx_value zx_files_poll_photos(zx_value transport, zx_value id) {
+  if (!files_integer(id, 1, FILES_ID_LIMIT)) {
+    return failure("request");
+  }
+  zx_value request = zxv_object();
+  set(request, "op", zxv_string("poll"));
+  set(request, "id", id);
+  return photos_reply(transport, request);
 }
 
 static zx_value ticket(zx_value transport, const char *operation, zx_value id) {

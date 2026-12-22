@@ -70,6 +70,24 @@ report `unsupported`.
 `importFile` and `exportFile` calls retain their 64 MiB maximum; text limits are
 unchanged. No whole-file array is allocated by the native transfer worker.
 
+`photos.ts` lets somebody choose up to 20 pictures.
+`importPhotos(picker, root, name, { count, edge, preview, quality })` writes an
+upright JPEG of each into `root` as `name-0.jpg`, with a small
+`name-0-preview.jpg` for lists. The copies are at most `edge` and `preview`
+pixels long, have a white background and carry no location or other metadata.
+The chosen files stay as they are. `poll` reports how many pictures are ready
+and then, in the order chosen, the two files of each or its own error: `format`
+when the system cannot read it (HEIC on some systems), `size` above 128 MiB or
+256 megapixels, or `io`. Files that already have such a name are replaced.
+Cancelling removes the copies, except in the memory of a browser.
+
+Android 13 and newer show the system's photo picker, older versions their
+document picker; neither needs a permission. Linux uses GdkPixbuf, browsers
+their own decoders. Decoding never runs on the program's thread. Large JPEGs are
+read at a reduced size: a 50 megapixel photo took 89 MB on an Android emulator.
+Windows answers `unsupported`. `python3 modules/files/tests/photos.py` checks
+Linux, and with `--web` or `--android SERIAL` the others.
+
 One operation is active per runtime. IDs increase and are never reused during
 that runtime. Poll consumes a terminal result once. `cancel(id)` consumes the
 operation immediately and abandons any later result; a worker or system picker

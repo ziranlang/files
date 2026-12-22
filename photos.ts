@@ -1,0 +1,78 @@
+import { service } from "ziran";
+import {
+  zx_files_cancel,
+  zx_files_import_photos,
+  zx_files_poll_photos
+} from "./client.c";
+import type { Picker } from "./text";
+
+/** Labels of the system picker. */
+export type PhotoPicker = Omit<Picker, "types">;
+
+export interface PhotoOptions {
+  /** How many pictures can be chosen at once, 1 to 20. */
+  count: number;
+  /** The longest side of a prepared picture; smaller ones keep their size. */
+  edge: number;
+  /** The longest side of its small copy. */
+  preview: number;
+  /** JPEG quality, 1 to 100. */
+  quality: number;
+}
+
+/** A JPEG in the caller's folder. */
+export interface PhotoFile {
+  file: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+/** `format`: this system cannot read the picture. `size`: it is too large. */
+export type PhotoError = "format" | "size" | "io";
+
+export type ImportedPhoto =
+  | { photo: PhotoFile; preview: PhotoFile; error?: undefined }
+  | { error: PhotoError; photo?: undefined; preview?: undefined };
+
+export type PhotosResult =
+  | { state: "started"; id: number }
+  /** `ready` of `count` pictures are prepared; both are 0 while the picker is open. */
+  | { state: "pending"; ready: number; count: number }
+  | { state: "done"; photos: ImportedPhoto[] }
+  | { state: "cancelled" }
+  | { state: "error"; error: string };
+
+const provider = service("files");
+
+/**
+ * Lets somebody choose pictures and writes an upright JPEG of each, without location or
+ * other metadata, into ROOT as `NAME-0.jpg` with a small `NAME-0-preview.jpg`, and so on.
+ * The chosen files stay as they are.
+ */
+export function importPhotos(
+  picker: PhotoPicker,
+  root: string,
+  name: string,
+  options: PhotoOptions
+): PhotosResult {
+  return zx_files_import_photos(
+    provider,
+    picker,
+    root,
+    name,
+    options.count,
+    options.edge,
+    options.preview,
+    options.quality
+  ) as PhotosResult;
+}
+
+export function poll(id: number): PhotosResult {
+  return zx_files_poll_photos(provider, id) as PhotosResult;
+}
+
+/** Also removes what was already written. */
+export function cancel(id: number): PhotosResult {
+  return zx_files_cancel(provider, id) as PhotosResult;
+}

@@ -35,6 +35,7 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   ZxValue op = files_field(r, request, "op");
   q->op = files_word(op, "folder")         ? FILES_FOLDER
           : files_word(op, "entry")        ? FILES_ENTRY
+          : files_word(op, "photos")       ? FILES_PHOTOS
           : files_word(op, "open")         ? FILES_OPEN
           : files_word(op, "save")         ? FILES_SAVE
           : files_word(op, "import")       ? FILES_IMPORT
@@ -46,7 +47,7 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
   if (!q->op) {
     return 0;
   }
-  if (q->op >= FILES_POLL && q->op != FILES_FOLDER) {
+  if (q->op == FILES_POLL || q->op == FILES_CANCEL || q->op == FILES_ENTRY) {
     ZxValue id = files_field(r, request, "id");
     if (!files_integer(id, 1, FILES_ID_LIMIT)) {
       return 0;
@@ -86,6 +87,22 @@ int zx_files_request(ZxRuntime *r, ZxValue input, ZxFilesRequest *q) {
     if (q->op == FILES_EXPORT) {
       q->suggested = zx_to_utf8(r, suggested);
     }
+  } else if (q->op == FILES_PHOTOS) {
+    ZxValue root = files_field(r, request, "root");
+    ZxValue name = files_field(r, request, "name");
+    ZxValue count = files_field(r, request, "count");
+    ZxValue edge = files_field(r, request, "edge");
+    ZxValue preview = files_field(r, request, "preview");
+    ZxValue quality = files_field(r, request, "quality");
+    if (!files_photos(root, name, count, edge, preview, quality)) {
+      return 0;
+    }
+    q->root = zx_to_utf8(r, root);
+    q->name = zx_to_utf8(r, name);
+    q->photos = (int)count.number;
+    q->edge = (int)edge.number;
+    q->preview = (int)preview.number;
+    q->quality = (int)quality.number;
   } else if (q->op == FILES_OPEN) {
     ZxValue limit = files_field(r, request, "maxBytes");
     if (!files_integer(limit, 1, FILES_TEXT_LIMIT)) {

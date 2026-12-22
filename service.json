@@ -1,9 +1,9 @@
 {
   "ui": true,
   "prepare": "zx_files_prepare",
-  "native": {"sources": ["protocol.c", "gtk.c"], "packages": ["gtk+-3.0"]},
+  "native": {"sources": ["protocol.c", "gtk.c", "photos-gtk.c"], "packages": ["gtk+-3.0"]},
   "windows": {"sources": ["protocol.c", "picker-windows.c"], "libraries": ["ole32", "uuid", "user32", "advapi32"]},
-  "android": {"sources": ["protocol.c", "android.c"], "java": ["Files.java"]},
+  "android": {"sources": ["protocol.c", "android.c"], "java": ["Files.java", "Photos.java"]},
   "dependencies": ["files"],
   "webNatives": ["files"],
   "web": "web.ts"

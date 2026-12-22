@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Choose several pictures with `ziran/files/photos`: upright JPEG copies of a
+  limited size, without location or other metadata, each with a small preview.
+
 - Read and write service JSON with the raw `ziran/json` host codec instead of
   the runner's JavaScript `JSON`. Malformed requests fail as before; a reply
   value with no JSON form is now a named error rather than silently omitted.

@@ -1,0 +1,155 @@
+"""Check prepared pictures: upright, bounded, flat and without metadata.
+
+Run: python3 modules/files/tests/photos.py [--web | --android SERIAL]. Needs Pillow. No
+window opens. Android runs the provider's class in a shell process and installs nothing.
+"""
+import argparse
+import os
+import resource
+import subprocess
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+here = Path(__file__).resolve().parent
+
+
+def flags(*what):
+    return subprocess.check_output(
+        ['pkg-config', *what, 'gio-unix-2.0', 'gdk-pixbuf-2.0'], text=True).split()
+
+
+def linux(folder, root, sources):
+    program = folder / 'photos'
+    subprocess.run(['cc', '-std=gnu11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+                    '-fsanitize=address,undefined', *flags('--cflags'),
+                    here / 'photos.c', here.parent / 'photos-gtk.c', '-o', program,
+                    *flags('--libs')], check=True)
+    lines = subprocess.run([program, root, *sources], check=True, text=True,
+                           stdout=subprocess.PIPE).stdout.splitlines()
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
+    return lines, f'{peak} MB'
+
+
+def android(serial, folder, root, sources):
+    sdk = Path(os.environ.get('ANDROID_HOME', Path.home() / 'Android/Sdk'))
+    platform = max((sdk / 'platforms').glob('android-[0-9][0-9]')) / 'android.jar'
+    tools = max((sdk / 'build-tools').iterdir())
+    classes = folder / 'classes'
+    subprocess.run(['javac', '-nowarn', '-source', '11', '-target', '11', '-cp', platform,
+                    '-d', classes, here / 'PhotosCheck.java', here.parent / 'Photos.java'],
+                   check=True, stderr=subprocess.DEVNULL)
+    subprocess.run([tools / 'd8', '--min-api', '21', '--lib', platform, '--output', folder,
+                    *classes.rglob('*.class')], check=True)
+    adb, there = ['adb', '-s', serial], '/data/local/tmp/ziran-photos'
+    subprocess.run([*adb, 'shell', f'rm -rf {there}; mkdir -p {there}/root'], check=True)
+    try:
+        subprocess.run([*adb, 'push', folder / 'classes.dex',
+                        *(path for path in sources if path.exists()), there],
+                       check=True, stdout=subprocess.DEVNULL)
+        command = (f'CLASSPATH={there}/classes.dex app_process / '
+                   f'com.ziran.modules.PhotosCheck {there}/root '
+                   + ' '.join(f'{there}/{path.name}' for path in sources))
+        lines = subprocess.run([*adb, 'shell', command], check=True, text=True,
+                               stdout=subprocess.PIPE).stdout.splitlines()
+        subprocess.run([*adb, 'pull', f'{there}/root/.', root], check=True,
+                       stdout=subprocess.DEVNULL)
+    finally:
+        subprocess.run([*adb, 'shell', f'rm -rf {there}'], check=True)
+    note = ', '.join(line for line in lines if line.startswith(('time', 'memory')))
+    return [line for line in lines if line.startswith(('out', 'error'))], note
+
+
+def web(root, sources):
+    lines = subprocess.run(['node', here / 'photos-web.mjs', root,
+                            *(path for path in sources if path.exists())], check=True,
+                           text=True, stdout=subprocess.PIPE).stdout.splitlines()
+    return [*lines, 'error io'], 'web'
+
+
+def corner(image):
+    """Blue with a red top left corner, so that a turn shows."""
+    image.paste((255, 0, 0), (0, 0, image.width // 4, image.height // 4))
+    return image
+
+
+def samples(folder):
+    # Taken with the phone on its side: 6 means "turn right to see it upright".
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    exif[0x010f] = 'Secret camera'
+    exif.get_ifd(0x8825)[1] = 'S'
+    exif.get_ifd(0x8825)[2] = (25.0, 17.0, 0.0)
+    blue = (0, 0, 255)
+    corner(Image.new('RGB', (4000, 3000), blue)).save(folder / 'turned.jpg', exif=exif)
+    clear = Image.new('RGBA', (300, 200), (0, 0, 0, 0))
+    clear.paste((0, 128, 0, 255), (0, 0, 100, 200))
+    clear.save(folder / 'clear.png')
+    corner(Image.new('RGB', (16000, 900), blue)).save(folder / 'wide.jpg')
+    corner(Image.new('RGB', (8160, 6120), blue)).save(folder / 'large.jpg')
+    # What arrived of a cut off photo is still shown, except by browsers.
+    (folder / 'cut.jpg').write_bytes((folder / 'turned.jpg').read_bytes()[:20000])
+    (folder / 'text.jpg').write_text('not a picture' * 100)
+    (folder / 'empty.png').write_bytes(b'')
+    names = ['turned.jpg', 'clear.png', 'wide.jpg', 'large.jpg', 'cut.jpg', 'text.jpg',
+             'empty.png']
+    # The other seven ways to hold a camera.
+    for turn in (2, 3, 4, 5, 7, 8):
+        exif = Image.Exif()
+        exif[0x0112] = turn
+        names.append(f'turn{turn}.jpg')
+        corner(Image.new('RGB', (800, 600), blue)).save(folder / names[-1], exif=exif)
+    return [folder / name for name in [*names, 'missing.png']]
+
+
+def check(lines, root, cut):
+    size = {line.split()[0]: line.split() for line in lines if line[:5] != 'error'}
+    expected = [(1920, 2560, 384, 512), (300, 200, 300, 200), (2560, 144, 512, 29),
+                (2560, 1920, 512, 384)] + [(1920, 2560, 384, 512)] * cut
+    for i, wanted in enumerate(expected):
+        found = size[f'out-{i}.jpg']
+        assert tuple(map(int, found[1:3] + found[5:7])) == wanted, (i, lines)
+    assert lines[5:7] == ['error format'] * 2 and lines[-1] == 'error io', lines
+    assert cut or lines[4] == 'error format', lines
+    assert len(list(root.iterdir())) == 20 + 2 * cut, list(root.iterdir())
+    for path in root.iterdir():
+        picture = Image.open(path)
+        assert picture.format == 'JPEG' and picture.mode == 'RGB', path
+        assert not picture.getexif() and b'Secret' not in path.read_bytes(), path
+
+    def red(name):
+        """Which corner is red: (right, bottom)."""
+        picture = Image.open(root / name)
+        w, h = picture.size
+        found = [(x, y) for x in (0, 1) for y in (0, 1)
+                 if picture.getpixel((20 + x * (w - 40), 20 + y * (h - 40)))[0] > 200]
+        assert len(found) == 1, (name, found)
+        return found[0]
+
+    for name in ('out-0.jpg', 'out-0-preview.jpg'):
+        assert red(name) == (1, 0), name
+    turns = {7: (1, 0), 8: (1, 1), 9: (0, 1), 10: (0, 0), 11: (1, 1), 12: (0, 1)}
+    for i, wanted in turns.items():
+        assert red(f'out-{i}.jpg') == wanted, (i, red(f'out-{i}.jpg'))
+    assert min(Image.open(root / 'out-1.jpg').getpixel((250, 100))) > 250
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+where = parser.add_mutually_exclusive_group()
+where.add_argument('--android', metavar='SERIAL')
+where.add_argument('--web', action='store_true')
+options = parser.parse_args()
+with tempfile.TemporaryDirectory(prefix='ziran-photos-') as directory:
+    work = Path(directory)
+    output = work / 'root'
+    output.mkdir()
+    pictures = samples(work)
+    if options.web:
+        result, note = web(output, pictures)
+    elif options.android:
+        result, note = android(options.android, work, output, pictures)
+    else:
+        result, note = linux(work, output, pictures)
+    check(result, output, not options.web)
+print(f'pictures are upright, bounded, flat and without metadata ({note})')

@@ -38,6 +38,19 @@ export function zx_files_export_file(
   limit: number
 ): unknown;
 
+export function zx_files_import_photos(
+  provider: Provider,
+  options: unknown,
+  root: string,
+  name: string,
+  count: number,
+  edge: number,
+  preview: number,
+  quality: number
+): unknown;
+
+export function zx_files_poll_photos(provider: Provider, id: number): unknown;
+
 export function zx_files_poll(provider: Provider, id: number): unknown;
 
 export function zx_files_cancel(provider: Provider, id: number): unknown;

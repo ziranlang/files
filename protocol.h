@@ -10,7 +10,8 @@ enum {
   FILES_POLL,
   FILES_CANCEL,
   FILES_FOLDER,
-  FILES_ENTRY
+  FILES_ENTRY,
+  FILES_PHOTOS
 };
 
 typedef struct {
@@ -18,6 +19,7 @@ typedef struct {
   size_t limit, length;
   char *title, *confirm, *cancel, *types[8], *name, *text, *root, *suggested;
   size_t count;
+  int photos, edge, preview, quality; /* FILES_PHOTOS */
 } ZxFilesRequest;
 
 int zx_files_request(ZxRuntime *, ZxValue, ZxFilesRequest *);

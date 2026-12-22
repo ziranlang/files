@@ -1,3 +1,4 @@
+#include "photos-gtk.h"
 #include "protocol.h"
 #include "../host/services.h"
 #include "../json/host.h"
@@ -16,6 +17,9 @@ typedef struct {
   GFile *file;
   char *text, *root, *name;
   size_t length, limit;
+  GSList *files; /* FILES_PHOTOS */
+  int edge, preview, quality;
+  gint *ready;
 } Work;
 
 typedef struct {
@@ -24,6 +28,8 @@ typedef struct {
   DIR *folder;
   GPtrArray *names;
   const char *error;
+  FilesPhoto *photos;
+  int count, root; /* the folder the pictures are in */
 } Output;
 
 typedef struct {
@@ -33,6 +39,8 @@ typedef struct {
   Work *work;
   Output *output, *folder;
   int folder_id;
+  int chosen;
+  gint ready; /* written by the worker */
 } Files;
 
 static void work_free(void *p) {
@@ -41,6 +49,7 @@ static void work_free(void *p) {
     close(w->directory);
   }
   g_clear_object(&w->file);
+  g_slist_free_full(w->files, g_object_unref);
   free(w->root);
   free(w->name);
   if (w->text) {
@@ -61,6 +70,14 @@ static void output_free(void *p) {
   if (o->names) {
     g_ptr_array_unref(o->names);
   }
+  if (o->photos) {
+    /* Nobody has heard of these pictures. */
+    for (int i = 0; i < o->count; i++) {
+      files_photo_clear(&o->photos[i], o->root, 1);
+    }
+    g_free(o->photos);
+    close(o->root);
+  }
   g_free(o->name);
   if (o->text) {
     memset(o->text, 0, o->length);
@@ -77,21 +94,6 @@ static void reset(Files *f) {
   f->state = 0;
 }
 
-static int write_all(int fd, const char *bytes, size_t length) {
-  while (length) {
-    ssize_t written = write(fd, bytes, length);
-    if (written < 0 && errno == EINTR) {
-      continue;
-    }
-    if (written <= 0) {
-      return 0;
-    }
-    bytes += written;
-    length -= (size_t)written;
-  }
-  return 1;
-}
-
 static void import_file(Work *w, Output *o, GCancellable *cancel) {
   if (g_file_query_file_type(w->file, G_FILE_QUERY_INFO_NONE, cancel) !=
       G_FILE_TYPE_REGULAR) {
@@ -105,15 +107,7 @@ static void import_file(Work *w, Output *o, GCancellable *cancel) {
   }
   GFileInputStream *stream = g_file_read(w->file, cancel, NULL);
   char temporary[64];
-  int fd = -1;
-  for (int attempt = 0; stream && fd < 0 && attempt < 16; attempt++) {
-    g_snprintf(temporary, sizeof temporary, ".import-%08x.tmp", g_random_int());
-    fd = openat(root, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-                0600);
-    if (fd < 0 && errno != EEXIST) {
-      break;
-    }
-  }
+  int fd = stream ? files_temporary(root, temporary) : -1;
   if (!stream || fd < 0) {
     o->error = "io";
     if (stream) {
@@ -139,7 +133,7 @@ static void import_file(Work *w, Output *o, GCancellable *cancel) {
       o->error = "size";
       break;
     }
-    if (!write_all(fd, buffer, (size_t)count)) {
+    if (!files_write(fd, buffer, (size_t)count)) {
       o->error = "io";
       break;
     }
@@ -160,6 +154,25 @@ static void import_file(Work *w, Output *o, GCancellable *cancel) {
     fsync(root);
   }
   close(root);
+}
+
+static void import_photos(Work *w, Output *o, GCancellable *cancel) {
+  int root = open(w->root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (root < 0) {
+    o->error = "io";
+    return;
+  }
+  o->root = root;
+  o->photos = g_new0(FilesPhoto, g_slist_length(w->files));
+  for (GSList *at = w->files; at && !g_cancellable_is_cancelled(cancel);
+       at = at->next) {
+    char *name = g_strdup_printf("%s-%d", w->name, o->count);
+    files_photo_prepare(at->data, root, name, w->edge, w->preview, w->quality,
+                        &o->photos[o->count++], cancel);
+    g_free(name);
+    g_atomic_int_inc(w->ready);
+  }
+  fsync(root);
 }
 
 static void export_file(Work *w, Output *o, GCancellable *cancel) {
@@ -322,6 +335,37 @@ static ZxValue listing(ZxRuntime *r, Files *f) {
   return files_wire(r, zx_object(r, keys, values, 4));
 }
 
+static ZxValue photo_value(ZxRuntime *r, const FilesPhotoFile *file) {
+  ZxValue keys[] = {zx_utf8(r, "file"), zx_utf8(r, "width"), zx_utf8(r, "height"),
+                    zx_utf8(r, "bytes")};
+  ZxValue values[] = {zx_utf8(r, file->name), zx_number(file->width),
+                      zx_number(file->height), zx_number((double)file->bytes)};
+  return zx_object(r, keys, values, 4);
+}
+
+static ZxValue photos(ZxRuntime *r, Files *f) {
+  Output *o = f->output;
+  ZxValue list = zx_array(r, NULL, 0);
+  for (int i = 0; i < o->count; i++) {
+    FilesPhoto *photo = &o->photos[i];
+    ZxValue item;
+    if (photo->error) {
+      ZxValue key = zx_utf8(r, "error"), value = zx_utf8(r, photo->error);
+      item = zx_object(r, &key, &value, 1);
+    } else {
+      ZxValue keys[] = {zx_utf8(r, "photo"), zx_utf8(r, "preview")};
+      ZxValue values[] = {photo_value(r, &photo->photo),
+                          photo_value(r, &photo->preview)};
+      item = zx_object(r, keys, values, 2);
+    }
+    zx_array_push(r, list, item);
+    files_photo_clear(photo, o->root, 0);
+  }
+  ZxValue keys[] = {zx_utf8(r, "state"), zx_utf8(r, "photos")};
+  ZxValue values[] = {zx_utf8(r, "done"), list};
+  return files_wire(r, zx_object(r, keys, values, 2));
+}
+
 static void worker(GTask *task, void *source, void *data, GCancellable *cancel) {
   (void)source;
   Work *w = data;
@@ -329,6 +373,11 @@ static void worker(GTask *task, void *source, void *data, GCancellable *cancel) 
   GError *error = NULL;
   if (w->op == FILES_ENTRY) {
     read_entry(w, o, cancel);
+    g_task_return_pointer(task, o, output_free);
+    return;
+  }
+  if (w->op == FILES_PHOTOS) {
+    import_photos(w, o, cancel);
     g_task_return_pointer(task, o, output_free);
     return;
   }
@@ -409,18 +458,27 @@ static void start_work(Files *f) {
 
 static void response(GtkDialog *dialog, int code, void *data) {
   Files *f = data;
-  GFile *file = code == GTK_RESPONSE_ACCEPT
-                    ? gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog))
-                    : NULL;
+  GtkFileChooser *chooser = GTK_FILE_CHOOSER(dialog);
+  int accepted = code == GTK_RESPONSE_ACCEPT, many = f->work->op == FILES_PHOTOS;
+  GFile *file = accepted && !many ? gtk_file_chooser_get_file(chooser) : NULL;
+  GSList *files = accepted && many ? gtk_file_chooser_get_files(chooser) : NULL;
   f->dialog = NULL;
   gtk_widget_destroy(GTK_WIDGET(dialog));
-  if (!file) {
+  if (!file && !files) {
     work_free(f->work);
     f->work = NULL;
     f->state = CANCELLED;
     return;
   }
   f->work->file = file;
+  /* The dialog cannot limit the choice; the first ones count. */
+  GSList *rest = g_slist_nth(files, (guint)f->chosen);
+  if (rest) {
+    g_slist_nth(files, (guint)f->chosen - 1)->next = NULL;
+    g_slist_free_full(rest, g_object_unref);
+  }
+  f->work->files = files;
+  f->chosen = (int)g_slist_length(files);
   start_work(f);
 }
 
@@ -477,7 +535,7 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
       result = zx_utf8(r, json);
     }
   } else if (q.op == FILES_FOLDER || q.op == FILES_OPEN || q.op == FILES_SAVE ||
-             q.op == FILES_IMPORT || q.op == FILES_EXPORT) {
+             q.op == FILES_IMPORT || q.op == FILES_EXPORT || q.op == FILES_PHOTOS) {
     if (f->state) {
       result = zx_files_error(r, "busy");
     } else if (f->next == 2147483647) {
@@ -492,7 +550,14 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
       f->work->limit = q.limit;
       f->work->length = q.length;
       f->work->text = q.text;
-      int transfer = q.op == FILES_IMPORT || q.op == FILES_EXPORT;
+      int many = q.op == FILES_PHOTOS;
+      int transfer = q.op == FILES_IMPORT || q.op == FILES_EXPORT || many;
+      f->work->edge = q.edge;
+      f->work->preview = q.preview;
+      f->work->quality = q.quality;
+      f->work->ready = &f->ready;
+      f->ready = 0;
+      f->chosen = q.photos;
       f->work->root = q.root;
       f->work->name = transfer ? q.name : NULL;
       q.text = NULL;
@@ -508,6 +573,7 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
                                : GTK_FILE_CHOOSER_ACTION_OPEN,
           q.cancel, GTK_RESPONSE_CANCEL, q.confirm, GTK_RESPONSE_ACCEPT, NULL);
       gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(f->dialog), TRUE);
+      gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(f->dialog), many);
       if (saving) {
         gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(f->dialog),
                                           q.op == FILES_SAVE ? q.name : q.suggested);
@@ -532,12 +598,18 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
   } else if (q.op == FILES_CANCEL) {
     cancel(f);
     result = zx_utf8(r, "{\"state\":\"cancelled\"}");
+  } else if (f->state == WORKING && f->work->op == FILES_PHOTOS) {
+    char json[80];
+    g_snprintf(json, sizeof json, "{\"state\":\"pending\",\"ready\":%d,\"count\":%d}",
+               g_atomic_int_get(&f->ready), f->chosen);
+    result = zx_utf8(r, json);
   } else if (f->state == PICKING || f->state == WORKING) {
     result = zx_utf8(r, "{\"state\":\"pending\"}");
   } else {
     result =
         f->state == CANCELLED ? zx_utf8(r, "{\"state\":\"cancelled\"}")
         : f->state == FINISHED && f->output->folder ? listing(r, f)
+        : f->state == FINISHED && f->output->photos ? photos(r, f)
         : f->state == FINISHED
             ? zx_files_done(r, f->output->name, f->output->text ? f->output->text : "",
                             f->output->length)

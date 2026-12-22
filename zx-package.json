@@ -12,6 +12,10 @@
       "source": "transfer.ts",
       "kind": "library"
     },
+    "photos": {
+      "source": "photos.ts",
+      "kind": "library"
+    },
     "workspace": {
       "source": "workspace.ts",
       "kind": "library"
@@ -26,8 +30,11 @@
     "service": "service.json",
     "include": [
       "Files.java",
+      "Photos.java",
       "android.c",
       "gtk.c",
+      "photos-gtk.c",
+      "photos-gtk.h",
       "protocol.c",
       "protocol.h",
       "request.h",
