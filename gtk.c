@@ -583,7 +583,7 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue input) {
         for (size_t i = 0; i < q.count; i++) {
           gtk_file_filter_add_mime_type(filter, q.types[i]);
         }
-        gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(f->dialog), filter);
+        gtk_file_chooser_set_filter(GTK_FILE_CHOOSER(f->dialog), filter);
       }
       g_signal_connect(f->dialog, "response", G_CALLBACK(response), f);
       gtk_widget_show(f->dialog);
