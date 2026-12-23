@@ -15,11 +15,20 @@ export interface FileWriter {
   abort: () => void;
 }
 
+export interface WorkspaceFile {
+  name: string;
+  size: number;
+  /** When it was last written, in milliseconds since 1970. */
+  modified: number;
+}
+
 export interface Workspace {
   root: () => string;
   open: (name: string, maxBytes: number) => FileReader;
   create: (name: string, maxBytes: number) => FileWriter;
   remove: (name: string) => void;
+  /** The files of this folder, in no order. */
+  list: () => WorkspaceFile[];
   close: () => void;
 }
 

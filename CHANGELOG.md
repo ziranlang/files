@@ -5,6 +5,7 @@
 - Choose several pictures with `ziran/files/photos`: upright JPEG copies of a
   limited size, without location or other metadata, each with a small preview.
   `photosKept()` says whether the system can choose and keep them.
+- `list()` of a workspace or file library: name, size and time of each file.
 
 - Read and write service JSON with the raw `ziran/json` host codec instead of
   the runner's JavaScript `JSON`. Malformed requests fail as before; a reply

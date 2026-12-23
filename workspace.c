@@ -358,6 +358,36 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
          failure(error, error_size, "cannot remove workspace file");
 }
 
+int files_workspace_list(FilesWorkspace *workspace, FilesVisit *visit, void *context,
+                         char *error, size_t error_size) {
+  if (!workspace || workspace->directory < 0) {
+    return failure(error, error_size, "closed workspace");
+  }
+  int reader = openat(workspace->directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  DIR *entries = reader < 0 ? NULL : fdopendir(reader);
+  if (!entries) {
+    if (reader >= 0) {
+      close(reader);
+    }
+    return failure(error, error_size, "cannot inspect workspace contents");
+  }
+  struct dirent *entry;
+  while ((errno = 0, entry = readdir(entries)) != NULL) {
+    struct stat information;
+    if (files_basename_valid(entry->d_name) &&
+        fstatat(workspace->directory, entry->d_name, &information,
+                AT_SYMLINK_NOFOLLOW) == 0 &&
+        S_ISREG(information.st_mode)) {
+      visit(context, entry->d_name, (uint64_t)information.st_size,
+            (double)information.st_mtim.tv_sec * 1000 +
+                (double)(information.st_mtim.tv_nsec / 1000000));
+    }
+  }
+  int complete = errno == 0;
+  closedir(entries);
+  return complete || failure(error, error_size, "cannot list workspace contents");
+}
+
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size) {
   if (!workspace || workspace->directory < 0) {
     return 1;

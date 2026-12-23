@@ -65,6 +65,34 @@ static ZxValue remove_file(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_void();
 }
 
+typedef struct {
+  ZxRuntime *runtime;
+  ZxValue items;
+  size_t count;
+} FileList;
+
+static void list_file(void *context, const char *name, uint64_t size, double modified) {
+  FileList *list = context;
+  ZxRuntime *r = list->runtime;
+  ZxValue item = zx_object(r, NULL, NULL, 0);
+  zx_set(r, list->items, zx_number((double)list->count++), item);
+  zx_set(r, item, zx_utf8(r, "name"), zx_utf8(r, name));
+  zx_set(r, item, zx_utf8(r, "size"), zx_number((double)size));
+  zx_set(r, item, zx_utf8(r, "modified"), zx_number(modified));
+}
+
+static ZxValue list_files(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                          size_t count) {
+  (void)self;
+  FileList list = {r, zx_array(r, NULL, 0), 0};
+  char error[192];
+  if (!files_workspace_list(get_workspace(args, count), list_file, &list, error,
+                            sizeof error)) {
+    fail(r, error);
+  }
+  return list.items;
+}
+
 static ZxValue close_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                size_t count) {
   (void)self;
@@ -207,6 +235,7 @@ static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
   method(r, methods, "open", open_reader);
   method(r, methods, "create", create_writer);
   method(r, methods, "remove", remove_file);
+  method(r, methods, "list", list_files);
   method(r, methods, "close", close_workspace);
   return zx_userdata(r, &workspace_class, workspace, methods);
 }

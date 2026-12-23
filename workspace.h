@@ -2,6 +2,7 @@
 #define ZIRAN_FILES_WORKSPACE_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include "writer.h"
 
 typedef struct FilesWorkspace FilesWorkspace;
@@ -18,6 +19,12 @@ FilesWorkspace *files_library_open(const char *namespace_name, char *error,
 const char *files_workspace_root(const FilesWorkspace *workspace);
 int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *error,
                            size_t error_size);
+/* Calls VISIT for each regular file; MODIFIED is in milliseconds since 1970. VISIT must
+ * not change the folder. */
+typedef void FilesVisit(void *context, const char *name, uint64_t size,
+                        double modified);
+int files_workspace_list(FilesWorkspace *workspace, FilesVisit *visit, void *context,
+                         char *error, size_t error_size);
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size);
 void files_workspace_dispose(FilesWorkspace *workspace);
 FilesWriter *files_workspace_create_writer(FilesWorkspace *workspace, const char *name,

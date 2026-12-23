@@ -61,6 +61,8 @@ typedef struct {
   HANDLE directory;
   int started;
   FILE_ID_BOTH_DIR_INFO *next;
+  uint64_t size;
+  double modified; /* milliseconds since 1970 */
   _Alignas(FILE_ID_BOTH_DIR_INFO) unsigned char bytes[16384];
 } DirectoryItems;
 
@@ -84,6 +86,8 @@ static int directory_next(DirectoryItems *items, WCHAR name[MAX_PATH],
   memcpy(name, current->FileName, current->FileNameLength);
   name[length] = 0;
   *attributes = current->FileAttributes;
+  items->size = (uint64_t)current->EndOfFile.QuadPart;
+  items->modified = (double)(current->LastWriteTime.QuadPart / 10000 - 11644473600000);
   items->next = current->NextEntryOffset
                     ? (FILE_ID_BOTH_DIR_INFO *)((unsigned char *)current +
                                                 current->NextEntryOffset)
@@ -277,6 +281,27 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
   int removed = unlink_file(file);
   CloseHandle(file);
   return removed || failure(error, error_size, "cannot remove workspace file");
+}
+
+int files_workspace_list(FilesWorkspace *workspace, FilesVisit *visit, void *context,
+                         char *error, size_t error_size) {
+  if (!files_workspace_root(workspace)) {
+    return failure(error, error_size, "closed workspace");
+  }
+  DirectoryItems items = {.directory = workspace->directory};
+  WCHAR name[MAX_PATH];
+  DWORD attributes;
+  int found;
+  while ((found = directory_next(&items, name, &attributes)) > 0) {
+    char *utf8 = attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)
+                     ? NULL
+                     : zx_windows_utf8(name);
+    if (utf8 && item_valid(utf8)) {
+      visit(context, utf8, items.size, items.modified);
+    }
+    free(utf8);
+  }
+  return found == 0 || failure(error, error_size, "cannot list workspace contents");
 }
 
 int files_workspace_close(FilesWorkspace *workspace, char *error, size_t error_size) {
