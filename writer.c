@@ -1,6 +1,10 @@
 #include "writer.h"
 #include "path.h"
 
+#ifdef __EMSCRIPTEN__
+#include "library-web.h"
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -10,9 +14,16 @@
 
 struct FilesWriter {
   int root, file;
+  int library;
   size_t length, limit;
   char name[256], temporary[64];
 };
+
+void files_writer_library(FilesWriter *writer) {
+  if (writer) {
+    writer->library = 1;
+  }
+}
 
 void files_writer_abort(FilesWriter *writer) {
   if (!writer) {
@@ -25,6 +36,12 @@ void files_writer_abort(FilesWriter *writer) {
   if (writer->root >= 0) {
     if (writer->temporary[0]) {
       unlinkat(writer->root, writer->temporary, 0);
+#ifdef __EMSCRIPTEN__
+      /* Drop the abandoned temporary from a stored library as well. */
+      if (writer->library) {
+        files_web_library_commit_soon();
+      }
+#endif
     }
     close(writer->root);
     writer->root = -1;
@@ -143,7 +160,18 @@ int files_writer_finish(FilesWriter *writer, char *error, size_t error_size) {
     return failure(writer, error, error_size, "cannot sync writer temporary file");
   }
 #endif
-  return files_writer_publish(writer, error, error_size);
+  if (!files_writer_publish(writer, error, error_size)) {
+    return 0;
+  }
+#ifdef __EMSCRIPTEN__
+  /* A finished library file must survive a reload; the browser stores it
+   * whole. Ephemeral workspaces need no commit and never suspend. */
+  if (writer->library && !files_web_library_commit()) {
+    failure(writer, error, error_size, "cannot commit the file in browser storage");
+    return 0;
+  }
+#endif
+  return 1;
 }
 
 void files_writer_dispose(FilesWriter *writer) {

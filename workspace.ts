@@ -49,6 +49,9 @@ function openLibrary(namespace: string): unknown {
   return open(namespace, true);
 }
 
-/** Native app data for imported files. Close releases handles, remove deletes a file. */
+/** Imported files in a private folder that survives restarts: app data on
+ * Linux, Android and Windows, the origin's browser storage in a browser. Close
+ * releases handles, remove deletes a file, and in a browser a finished write
+ * or removal is stored before the call returns. */
 export const fileLibrary: (namespace: string) => Workspace = (namespace: string) =>
   zx_files_workspace(openLibrary, namespace) as Workspace;

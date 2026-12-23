@@ -24,4 +24,12 @@ int files_writer_publish(FilesWriter *writer, char *error, size_t error_size);
 void files_writer_abort(FilesWriter *writer);
 void files_writer_dispose(FilesWriter *writer);
 
+#ifdef __EMSCRIPTEN__
+/* A library writer waits for the stored copy before finish reports success. */
+void files_writer_library(FilesWriter *writer);
+/* Pushes finished or removed library files into browser storage now, so a
+ * caller that bypasses finish, such as ZIP extraction, stays durable. */
+int files_web_library_commit(void);
+#endif
+
 #endif

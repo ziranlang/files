@@ -134,17 +134,19 @@ labels and do not expose MIME filters. Nonlocal URI schemes fail explicitly.
 Browser binary imports always use the browser file input. The provider copies
 the selected file in 64 KiB chunks through the module's C writer into the same
 memory filesystem used by workspaces, ZIP and SQLite. It does not interpret
-the bytes as text or store them in IndexedDB. The destination is replaced only
-after the complete copy succeeds. Cancelling or disposing the request aborts
-the writer and removes its partial file. Callers cancel a pending import before
-closing its workspace.
+the bytes as text. The destination is replaced only after the complete copy
+succeeds. Cancelling or disposing the request aborts the writer and removes its
+partial file. Callers cancel a pending import before closing its workspace.
 
-`fileLibrary(namespace)` in `workspace.ts` opens a persistent private folder
-on Android, Linux and Windows. It accepts the same reader, writer and file picker
-operations as temporary workspaces. Closing it releases handles and retains the
-files across restarts. Call `remove(name)` to delete an imported copy. Libraries
-use the app data directory, separate from temporary workspace cleanup. Browser
-hosts report that persistent libraries are unavailable.
+`fileLibrary(namespace)` in `workspace.ts` opens a persistent private folder on
+Android, Linux, Windows and in browsers. It accepts the same reader, writer and
+file picker operations as temporary workspaces. Closing it releases handles and
+retains the files across restarts. Call `remove(name)` to delete an imported
+copy. Libraries use the app data directory, separate from temporary workspace
+cleanup. A browser keeps each namespace in its own private database of the
+origin's storage: a finished write, import or removal has reached that storage
+before the call reports success, so files and removals survive a reload. Blocked
+or exhausted browser storage fails the operation explicitly and keeps nothing.
 
 `workspace.ts` gives a program a private folder for temporary files, such as
 an imported archive and the files extracted from it. `workspace(namespace)`

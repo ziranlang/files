@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `fileLibrary` in a browser: each namespace keeps its files in private browser
+  storage, a finished write, import or removal is stored before it reports
+  success, and blocked or full browser storage fails the operation.
 - Save files from a browser too, through its save dialog or as a download with its own
   result, and allow exports, streamed imports and workspace files up to 2 GiB.
 - Choose several pictures with `ziran/files/photos`: upright JPEG copies of a

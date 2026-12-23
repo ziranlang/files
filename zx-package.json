@@ -38,6 +38,8 @@
       "protocol.c",
       "protocol.h",
       "request.h",
+      "library-web.c",
+      "library-web.h",
       "workspace.h",
       "reader-native.h",
       "path.h",

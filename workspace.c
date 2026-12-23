@@ -1,6 +1,10 @@
 #include "workspace.h"
 #include "path.h"
 
+#ifdef __EMSCRIPTEN__
+#include "library-web.h"
+#endif
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -326,13 +330,72 @@ FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,
   return open_folder(namespace_name, 0, error, error_size);
 }
 
+#ifdef __EMSCRIPTEN__
+/* A mounted namespace keeps its loaded files for this whole runtime; a
+ * later load would discard changes that are not committed yet. */
+static char **library_mounts;
+static size_t library_mount_count;
+
+static int library_mounted(const char *name) {
+  for (size_t index = 0; index < library_mount_count; index++) {
+    if (strcmp(library_mounts[index], name) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int remember_library(const char *name) {
+  char *copy = strdup(name);
+  char **grown =
+      realloc(library_mounts, (library_mount_count + 1) * sizeof *library_mounts);
+  if (!copy || !grown) {
+    free(copy);
+    return 0;
+  }
+  library_mounts = grown;
+  library_mounts[library_mount_count++] = copy;
+  return 1;
+}
+
+static void forget_library(const char *name) {
+  for (size_t index = 0; index < library_mount_count; index++) {
+    if (strcmp(library_mounts[index], name) == 0) {
+      free(library_mounts[index]);
+      library_mounts[index] = library_mounts[--library_mount_count];
+      return;
+    }
+  }
+}
+#endif
+
 FilesWorkspace *files_library_open(const char *namespace_name, char *error,
                                    size_t error_size) {
-#ifdef __EMSCRIPTEN__
-  (void)namespace_name;
-  failure(error, error_size, "persistent file libraries require a native host");
-  return NULL;
+#ifndef __EMSCRIPTEN__
+  return open_folder(namespace_name, 1, error, error_size);
 #else
+  if (!files_namespace_valid(namespace_name)) {
+    failure(error, error_size, "invalid workspace namespace");
+    return NULL;
+  }
+  if (!library_mounted(namespace_name)) {
+    char path[20 + FILES_NAMESPACE_LIMIT];
+    int length = snprintf(path, sizeof path, "/ziran/libraries/%s", namespace_name);
+    if (length < 0 || (size_t)length >= sizeof path) {
+      failure(error, error_size, "no valid host library directory");
+      return NULL;
+    }
+    /* Remember first: a failed mount never leaks a half-registered entry. */
+    if (!remember_library(namespace_name)) {
+      failure(error, error_size, "out of memory");
+      return NULL;
+    }
+    if (!files_web_library_mount(path)) {
+      forget_library(namespace_name);
+      failure(error, error_size, "cannot keep files in browser storage");
+      return NULL;
+    }
+  }
   return open_folder(namespace_name, 1, error, error_size);
 #endif
 }
@@ -354,8 +417,17 @@ int files_workspace_remove(FilesWorkspace *workspace, const char *name, char *er
   if (!S_ISREG(information.st_mode)) {
     return failure(error, error_size, "workspace file must be regular");
   }
-  return unlinkat(workspace->directory, name, 0) == 0 ||
-         failure(error, error_size, "cannot remove workspace file");
+  if (unlinkat(workspace->directory, name, 0) != 0) {
+    return failure(error, error_size, "cannot remove workspace file");
+  }
+#ifdef __EMSCRIPTEN__
+  /* A library lives on a mounted browser filesystem; the removal must reach
+   * the stored copy before the caller may rely on it. */
+  if (workspace->parent < 0 && !files_web_library_commit()) {
+    return failure(error, error_size, "cannot commit the removal in browser storage");
+  }
+#endif
+  return 1;
 }
 
 int files_workspace_list(FilesWorkspace *workspace, FilesVisit *visit, void *context,
@@ -426,8 +498,15 @@ void files_workspace_dispose(FilesWorkspace *workspace) {
 FilesWriter *files_workspace_create_writer(FilesWorkspace *workspace, const char *name,
                                            size_t limit, char *error,
                                            size_t error_size) {
-  return files_writer_open_at(workspace ? workspace->directory : -1, name, limit, error,
-                              error_size);
+  FilesWriter *writer = files_writer_open_at(workspace ? workspace->directory : -1,
+                                             name, limit, error, error_size);
+#ifdef __EMSCRIPTEN__
+  /* A library write reaches browser storage before finish succeeds. */
+  if (writer && workspace->parent < 0) {
+    files_writer_library(writer);
+  }
+#endif
+  return writer;
 }
 
 FilesReader *files_workspace_open_reader(FilesWorkspace *workspace, const char *name,

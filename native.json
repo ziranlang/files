@@ -4,5 +4,8 @@
   "native": { "sources": ["workspace.c", "writer.c"] },
   "android": { "sources": ["workspace.c", "writer.c"] },
   "windows": { "sources": ["workspace-windows.c", "writer-windows.c"] },
-  "web": { "sources": ["workspace.c", "writer.c", "web-transfer.c"] }
+  "web": {
+    "sources": ["workspace.c", "writer.c", "web-transfer.c", "library-web.c"],
+    "features": ["host-suspension"]
+  }
 }
