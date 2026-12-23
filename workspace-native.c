@@ -211,6 +211,20 @@ static ZxValue open_workspace(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return zx_userdata(r, &workspace_class, workspace, methods);
 }
 
+/* Windows has no photo picker here, and a browser no folder that lasts. */
+static ZxValue photos_kept(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  (void)r;
+  (void)self;
+  (void)args;
+  (void)count;
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
+  return zx_boolean(0);
+#else
+  return zx_boolean(1);
+#endif
+}
+
 #ifdef __EMSCRIPTEN__
 void zx_files_web_transfer_register(ZxRuntime *runtime);
 #endif
@@ -221,4 +235,5 @@ void zx_files_register(ZxRuntime *r, void *host) {
   zx_files_web_transfer_register(r);
 #endif
   zx_register_native(r, "files.workspace", open_workspace);
+  zx_register_native(r, "files.photosKept", photos_kept);
 }

@@ -86,7 +86,9 @@ Android 13 and newer show the system's photo picker, older versions their
 document picker; neither needs a permission. Linux uses GdkPixbuf, browsers
 their own decoders. Decoding never runs on the program's thread. Large JPEGs are
 read at a reduced size: a 50 megapixel photo took 89 MB on an Android emulator.
-Windows answers `unsupported`. `python3 modules/files/tests/photos.py` checks
+Windows answers `unsupported`. `photosKept()` says whether pictures can be chosen
+and kept in a `fileLibrary`: on Linux and Android, not on Windows or in a browser.
+`python3 modules/files/tests/photos.py` checks
 Linux, and with `--web` or `--android SERIAL` the others.
 
 One operation is active per runtime. IDs increase and are never reused during

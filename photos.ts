@@ -1,4 +1,4 @@
-import { service } from "ziran";
+import { native, service } from "ziran";
 import {
   zx_files_cancel,
   zx_files_import_photos,
@@ -44,6 +44,14 @@ export type PhotosResult =
   | { state: "error"; error: string };
 
 const provider = service("files");
+
+/**
+ * Whether somebody can choose pictures here and have them kept in a `fileLibrary`.
+ * No on Windows and in browsers; don't offer it there.
+ */
+export function photosKept(): boolean {
+  return (native("files.photosKept") as () => boolean)();
+}
 
 /**
  * Lets somebody choose pictures and writes an upright JPEG of each, without location or
