@@ -5,6 +5,11 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     finish(): void;
     abort(): void;
   };
+  type ExportReader = {
+    size(): number;
+    read(offset: number, maxBytes: number): number[];
+    close(): void;
+  };
   type Job = {
     id: number;
     cancelled: boolean;
@@ -54,9 +59,10 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     ) {
       return false;
     }
-    if (q.op === "import" || q.op === "importStream") {
+    if (q.op === "import" || q.op === "importStream" || q.op === "export") {
       return (
         basename(q.name) &&
+        (q.op !== "export" || basename(q.suggested)) &&
         text(q.root, 4096) &&
         q.root.startsWith("/") &&
         q.root.length > 1 &&
@@ -66,7 +72,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
           .every((part: string) => !!part && part !== "." && part !== "..") &&
         Number.isInteger(q.maxBytes) &&
         q.maxBytes >= 1 &&
-        q.maxBytes <= (q.op === "importStream" ? 134217728 : 67108864)
+        q.maxBytes <= (q.op === "import" ? 67108864 : 2147483647)
       );
     }
     if (q.op === "folder") {
@@ -349,6 +355,79 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       }
     }
   }
+  /** Copies a file of the program to the place chosen in the browser's save dialog. Where
+   * there is none the browser downloads it, and never tells how that went. */
+  async function send(q: any, t: Job) {
+    const ended = () => t.cancelled || closed;
+    let reader: ExportReader | undefined;
+    try {
+      reader = host!.native("files.exportReader")(q.root, q.name) as ExportReader;
+      const size = reader.size();
+      if (size > q.maxBytes) {
+        settle(t, error("size"));
+        return;
+      }
+      const choose = (window as any).showSaveFilePicker;
+      const handle =
+        typeof choose === "function"
+          ? await choose.call(window, { suggestedName: q.suggested })
+          : undefined;
+      if (ended()) {
+        return;
+      }
+      const writer = handle && (t.writer = await handle.createWritable());
+      const kept: Blob[] = [];
+      let parts: Uint8Array<ArrayBuffer>[] = [];
+      for (let offset = 0; offset < size && !ended();) {
+        const part = new Uint8Array(reader.read(offset, 65536));
+        if (!part.length) {
+          throw Error("io");
+        }
+        offset += part.length;
+        if (writer) {
+          await writer.write(part);
+          continue;
+        }
+        // A blob may lie on the disk; loose parts stay in memory.
+        parts.push(part);
+        if (parts.length === 128 || offset === size) {
+          kept.push(new Blob(parts));
+          parts = [];
+          await new Promise((next) => setTimeout(next));
+        }
+      }
+      if (ended()) {
+        await writer?.abort();
+        return;
+      }
+      if (writer) {
+        await writer.close();
+        settle(t, { state: "done", name: handle.name, text: "" });
+        return;
+      }
+      const link = document.createElement("a");
+      Reflect.set(link, Symbol.for("ziran.web.hostNode"), true);
+      const address = URL.createObjectURL(new Blob(kept, { type: q.types[0] }));
+      link.href = address;
+      link.download = q.suggested;
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(address), 60000);
+      settle(t, { state: "downloading", name: q.suggested });
+    } catch (e) {
+      if (t.writer) {
+        await t.writer.abort().catch(() => {});
+      }
+      settle(t, failure(e));
+    } finally {
+      reader?.close();
+      if (ended() && job === t) {
+        job = undefined;
+      }
+    }
+  }
   return {
     call(request: string): string {
       let q: any, result: object;
@@ -388,9 +467,10 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
           void readText(folder.entries[q.index], q.maxBytes, t);
           result = { state: "started", id: t.id };
         }
-      } else if (q?.op === "export") {
+      } else if (q?.op === "export" && typeof pick === "function") {
         result = error("unsupported");
       } else if (
+        q?.op === "export" ||
         q?.op === "folder" ||
         q?.op === "open" ||
         q?.op === "save" ||
@@ -405,7 +485,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
         } else if (next === 2147483647) {
           result = error("capacity");
         } else if (
-          (q.op === "import" || q.op === "importStream" || q.op === "photos") &&
+          ["import", "importStream", "photos", "export"].includes(q.op) &&
           !host
         ) {
           result = error("unavailable");
@@ -420,6 +500,8 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
           job = t;
           if (["folder", "import", "importStream", "photos"].includes(q.op)) {
             open(q, t);
+          } else if (q.op === "export") {
+            void send(q, t);
           } else if (typeof pick === "function") {
             void editor(q, t);
           } else if (q.op === "open") {

@@ -8,7 +8,7 @@
 typedef struct FilesWorkspace FilesWorkspace;
 typedef struct FilesReader FilesReader;
 
-#define FILES_READER_LIMIT 134217728
+#define FILES_READER_LIMIT 2147483647
 #define FILES_READER_CHUNK 65536
 
 FilesWorkspace *files_workspace_open(const char *namespace_name, char *error,

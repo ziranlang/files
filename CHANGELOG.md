@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Save files from a browser too, through its save dialog or as a download with its own
+  result, and allow exports, streamed imports and workspace files up to 2 GiB.
 - Choose several pictures with `ziran/files/photos`: upright JPEG copies of a
   limited size, without location or other metadata, each with a small preview.
   `photosKept()` says whether the system can choose and keep them.

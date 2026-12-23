@@ -55,20 +55,25 @@ caller owns, without passing their bytes through the program.
 `root/name`. `exportFile(picker, root, name, suggested, maxBytes)` copies
 `root/name` to the chosen destination, proposing `suggested` as its name. `root`
 is an absolute path without `.` or `..` components, `name` and `suggested` are
-basenames, and `maxBytes` is at most 64 MiB. An import accepts a regular file. It
+basenames. `maxBytes` is at most 64 MiB for `importFile` and 2 GiB less one byte for
+`exportFile`. An import accepts a regular file. It
 writes a private temporary file in `root` and renames it over `name`,
 which replaces a symbolic link there instead of following it. An export reads
 only a regular file that is not a symbolic link. A finished transfer reports
 the chosen basename and empty text, and `poll` and `cancel` work as for text.
 Cancellation or a failure removes the temporary file or the partly written
 destination. Native imports sync the temporary file before publishing it.
-Browser imports write to the runtime's memory filesystem; browser exports
-report `unsupported`.
+Browser imports write to the runtime's memory filesystem.
 
-`importStream(picker, root, name, maxBytes)` explicitly permits an import up to
-128 MiB, using the same 64 KiB copy buffers and cancellation contract. Existing
-`importFile` and `exportFile` calls retain their 64 MiB maximum; text limits are
-unchanged. No whole-file array is allocated by the native transfer worker.
+A browser export copies the file in pieces to the place chosen in the browser's save
+dialog and then reports `done`. Firefox, Safari and phone browsers have no such dialog.
+There the browser downloads the file on its own, and `poll` reports `downloading` with
+its name: the file was handed over, but nobody can tell whether it was saved. Never show
+that as saved. `python3 modules/files/tests/export.py` checks both in Chromium.
+
+`importStream(picker, root, name, maxBytes)` explicitly permits an import up to 2 GiB
+less one byte, using the same 64 KiB copy buffers and cancellation contract. Text limits
+are unchanged. No whole-file array is allocated by the native transfer worker.
 
 `photos.ts` lets somebody choose up to 20 pictures.
 `importPhotos(picker, root, { count, edge, preview, quality })` writes an
@@ -117,8 +122,8 @@ of its writes; success means the stream was written and closed successfully.
 
 Browsers open files through a file input and save through the File System Access
 save picker. Call from a user gesture. Save requires a secure context and browser
-support; unsupported or policy-blocked operations fail explicitly. There is no
-download-link substitute that could report a save before the file was written.
+support; unsupported or policy-blocked operations fail explicitly. Only file exports
+have the download described above, because it never reports a saved file.
 Cancelling a browser request abandons its result; browser APIs cannot always
 dismiss a picker programmatically. In the Ziran editor preview, the provider
 uses the extension's injected `ziranPickText(query, signal)` bridge instead of
@@ -150,7 +155,7 @@ ASCII letters, digits or hyphens, starting with a letter. It is never a path.
 and `close` removes every file and the folder. A closed workspace has no root.
 
 `open(name, maxBytes)` opens a regular file in the workspace without following
-symbolic links. The explicit limit is from 1 byte to 128 MiB. The returned owned
+symbolic links. The explicit limit is from 1 byte to 2 GiB less one. The returned owned
 `FileReader` offers `size()`, `read(offset, maxBytes)` and idempotent `close()`.
 Reads return at most 64 KiB as byte numbers, return an empty array at EOF and
 reject offsets past EOF. Size changes, modification timestamps and short reads
@@ -161,7 +166,7 @@ The pure C API in `workspace.h` provides the same bounded reads for other module
 without importing the picker or linking graphical dependencies.
 
 `create(name, maxBytes)` returns a `FileWriter` for bounded reconstruction of a
-file, for example from durable storage chunks. Its explicit maximum is 128 MiB.
+file, for example from durable storage chunks. Its explicit maximum is 2 GiB less one byte.
 `write(bytes)` accepts at most 64 KiB of integer bytes per call. `finish()` closes
 the completed private temporary file and atomically renames it over the target;
 the previous target remains readable until then. A target symbolic link is

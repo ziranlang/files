@@ -7,7 +7,7 @@
 
 #define FILES_TEXT_LIMIT 1048576
 #define FILES_BINARY_LIMIT 67108864
-#define FILES_STREAM_LIMIT 134217728
+#define FILES_STREAM_LIMIT 2147483647
 #define FILES_PATH_LIMIT 4096
 #define FILES_MESSAGE_LIMIT 6300000
 #define FILES_ID_LIMIT 2147483647
@@ -246,7 +246,9 @@ static inline int files_photos(FilesValue root, FilesValue count, FilesValue edg
 
 static inline int files_transfer(FilesValue root, FilesValue name, FilesValue suggested,
                                  FilesValue limit, int exporting, int streaming) {
-  return files_integer(limit, 1, streaming ? FILES_STREAM_LIMIT : FILES_BINARY_LIMIT) &&
+  return files_integer(limit, 1,
+                       streaming || exporting ? FILES_STREAM_LIMIT
+                                              : FILES_BINARY_LIMIT) &&
          files_root(root) && files_basename(name) &&
          (!exporting || files_basename(suggested));
 }

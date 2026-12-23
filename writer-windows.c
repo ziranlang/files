@@ -119,18 +119,25 @@ int files_writer_write(FilesWriter *writer, const unsigned char *bytes, size_t l
   return 1;
 }
 
-int files_writer_finish(FilesWriter *writer, char *error, size_t error_size) {
+int files_writer_publish(FilesWriter *writer, char *error, size_t error_size) {
   if (!writer || writer->file == INVALID_HANDLE_VALUE) {
     return failure(writer, error, error_size, "writer is closed");
   }
-  if (!FlushFileBuffers(writer->file) ||
-      !zx_windows_rename_handle(writer->file, writer->directory, writer->name)) {
+  if (!zx_windows_rename_handle(writer->file, writer->directory, writer->name)) {
     return failure(writer, error, error_size, "cannot publish complete writer file");
   }
   CloseHandle(writer->file);
   writer->file = INVALID_HANDLE_VALUE;
   files_writer_abort(writer);
   return 1;
+}
+
+int files_writer_finish(FilesWriter *writer, char *error, size_t error_size) {
+  if (writer && writer->file != INVALID_HANDLE_VALUE &&
+      !FlushFileBuffers(writer->file)) {
+    return failure(writer, error, error_size, "cannot publish complete writer file");
+  }
+  return files_writer_publish(writer, error, error_size);
 }
 
 void files_writer_dispose(FilesWriter *writer) {

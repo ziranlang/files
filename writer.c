@@ -123,15 +123,10 @@ int files_writer_write(FilesWriter *writer, const unsigned char *bytes, size_t l
   return 1;
 }
 
-int files_writer_finish(FilesWriter *writer, char *error, size_t error_size) {
+int files_writer_publish(FilesWriter *writer, char *error, size_t error_size) {
   if (!writer || writer->file < 0) {
     return failure(writer, error, error_size, "writer is closed");
   }
-#ifndef __EMSCRIPTEN__
-  if (fsync(writer->file) != 0) {
-    return failure(writer, error, error_size, "cannot sync writer temporary file");
-  }
-#endif
   int status = close(writer->file);
   writer->file = -1;
   if (status || renameat(writer->root, writer->temporary, writer->root, writer->name)) {
@@ -140,6 +135,15 @@ int files_writer_finish(FilesWriter *writer, char *error, size_t error_size) {
   writer->temporary[0] = 0;
   files_writer_abort(writer);
   return 1;
+}
+
+int files_writer_finish(FilesWriter *writer, char *error, size_t error_size) {
+#ifndef __EMSCRIPTEN__
+  if (writer && writer->file >= 0 && fsync(writer->file) != 0) {
+    return failure(writer, error, error_size, "cannot sync writer temporary file");
+  }
+#endif
+  return files_writer_publish(writer, error, error_size);
 }
 
 void files_writer_dispose(FilesWriter *writer) {

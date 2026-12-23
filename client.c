@@ -51,6 +51,12 @@ static zx_value invoke(zx_value transport, zx_value request) {
     }
   } else if (files_word(state, "pending") || files_word(state, "cancelled")) {
     return value;
+  } else if (files_word(state, "downloading")) {
+    zx_value name = get(body, "name");
+    if (files_basename(name)) {
+      set(value, "name", name);
+      return value;
+    }
   } else if (files_word(state, "error")) {
     zx_value error = get(body, "error");
     if (zxv_is_string(error)) {
