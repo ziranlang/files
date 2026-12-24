@@ -74,6 +74,7 @@ def android(serial, folder, root, sources):
 
 
 def web(root, sources):
+    subprocess.run(['node', here / 'camera-web.mjs'], check=True)
     lines = subprocess.run(['node', here / 'photos-web.mjs', root,
                             *(path for path in sources if path.exists())], check=True,
                            text=True, stdout=subprocess.PIPE).stdout.splitlines()

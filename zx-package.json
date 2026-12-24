@@ -47,6 +47,7 @@
       "path.h",
       "writer.h",
       "writer-native.h",
+      "web-camera.ts",
       "web-transfer.c"
     ],
     "native": "native.json"

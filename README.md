@@ -96,6 +96,11 @@ libheif reaches its resource limits. Linux uses GdkPixbuf and the installed
 HEIF library when available. Both hosts share the primary image selection,
 transformations and pixel checks in `photos-heif.h`. Browsers use their own
 decoders. Decoding runs off the program's thread.
+On touch browsers with camera access and modal dialogs, the photo picker offers
+both the standard file chooser and an in-page camera. Only choosing Camera
+requests video permission. No microphone is requested. The preview stops on
+capture, cancellation or leaving the page. Frames go through the same JPEG
+and thumbnail processing as files. Camera access requires a secure context.
 Windows answers `unsupported`. `photosKept()` says whether pictures can be chosen
 and kept in a `fileLibrary`: on Linux and Android, not on Windows or in a browser.
 `python3 modules/files/tests/photos.py` checks

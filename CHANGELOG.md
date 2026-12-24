@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Take photos directly in a mobile browser without switching to another app.
 - Import 8-, 10- and 12-bit HEIC photos offline on Android and on Linux with libheif.
 - `fileLibrary` in a browser: each namespace keeps its files in private browser
   storage, a finished write, import or removal is stored before it reports

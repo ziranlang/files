@@ -1,3 +1,5 @@
+import { cameraAvailable, choosePhoto } from "./web-camera.ts";
+
 // Browser host provider; guest code has no DOM or file handle access.
 export function prepare(host?: { native(name: string): (...args: any[]) => any }) {
   type ImportWriter = {
@@ -187,7 +189,7 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
     t.importer = undefined;
     return { file: name, width, height, bytes: data.length };
   }
-  async function photos(files: File[], q: any, t: Job) {
+  async function photos(files: (File | ImageBitmap)[], q: any, t: Job) {
     const items: object[] = [];
     t.count = files.length;
     t.ready = 0;
@@ -197,11 +199,14 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       }
       let image: ImageBitmap | undefined;
       try {
-        if (file.size > 134217728) {
+        if (file instanceof ImageBitmap) {
+          image = file;
+        } else if (file.size > 134217728) {
           items.push({ error: "size" });
           continue;
+        } else {
+          image = await createImageBitmap(file, { imageOrientation: "from-image" });
         }
-        image = await createImageBitmap(file, { imageOrientation: "from-image" });
       } catch {
         items.push({ error: "format" });
         continue;
@@ -320,10 +325,25 @@ export function prepare(host?: { native(name: string): (...args: any[]) => any }
       { once: true }
     );
     document.body.append(input);
-    try {
-      input.click();
-    } catch (e) {
-      settle(t, failure(e));
+    const select = () => {
+      try {
+        input.click();
+      } catch (e) {
+        settle(t, failure(e));
+      }
+    };
+    if (q.op === "photos" && cameraAvailable()) {
+      t.editor = new AbortController();
+      choosePhoto(
+        q,
+        t.editor.signal,
+        select,
+        (frame) => void photos([frame], q, t),
+        () => settle(t, { state: "cancelled" }),
+        (e) => settle(t, failure(e))
+      );
+    } else {
+      select();
     }
   }
   async function save(q: any, t: Job) {
