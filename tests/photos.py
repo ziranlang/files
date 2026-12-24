@@ -37,6 +37,16 @@ def android(serial, folder, root, sources):
     sdk = Path(os.environ.get('ANDROID_HOME', Path.home() / 'Android/Sdk'))
     platform = max((sdk / 'platforms').glob('android-[0-9][0-9]')) / 'android.jar'
     tools = max((sdk / 'build-tools').iterdir())
+    sdk_root = here.parents[2]
+    ndk = Path(os.environ.get('ANDROID_NDK_HOME') or max((sdk / 'ndk').iterdir()))
+    abi = subprocess.check_output(['adb', '-s', serial, 'shell', 'getprop', 'ro.product.cpu.abi'], text=True).strip()
+    triple = {'armeabi-v7a': 'armv7a-linux-androideabi', 'arm64-v8a': 'aarch64-linux-android'}[abi]
+    heif = Path(subprocess.check_output(['sh', 'android/heif.sh', abi, ndk], cwd=sdk_root, text=True).strip())
+    native = folder / 'libphotos.so'
+    compiler = ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin' / (triple + '21-clang')
+    subprocess.run([compiler, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-O2', '-shared',
+                    '-fPIC', '-Wl,-z,defs', '-I', heif / 'include', here.parent / 'photos-android.c',
+                    '-L', heif / 'lib', '-lziran_heif', '-ljnigraphics', '-o', native], check=True)
     classes = folder / 'classes'
     subprocess.run(['javac', '-nowarn', '-source', '11', '-target', '11', '-cp', platform,
                     '-d', classes, here / 'PhotosCheck.java', here.parent / 'Photos.java'],
@@ -47,7 +57,7 @@ def android(serial, folder, root, sources):
     there = '/data/local/tmp/' + folder.name
     subprocess.run([*adb, 'shell', f'mkdir {there} && mkdir {there}/root'], check=True)
     try:
-        subprocess.run([*adb, 'push', folder / 'classes.dex',
+        subprocess.run([*adb, 'push', folder / 'classes.dex', native, heif / 'lib/libziran_heif.so',
                         *(path for path in sources if path.exists()), there],
                        check=True, stdout=subprocess.DEVNULL)
         command = (f'CLASSPATH={there}/classes.dex app_process / '
@@ -139,25 +149,39 @@ def check(lines, root, cut):
 
 
 def check_heic(folder, root, run):
-    # RGB, eight bits and a red corner to catch rotation or channel errors.
-    source = folder / 'camera.heic'
     corner(Image.new('RGB', (800, 600), (0, 0, 255))).save(folder / 'camera.png')
-    subprocess.run(['magick', '-limit', 'thread', '2', folder / 'camera.png',
-                    '-depth', '8', '-quality', '85', source], check=True)
+    sources = []
+    for depth in (8, 10, 12):
+        source = folder / f'camera-{depth}.heic'
+        rotate = ['-orient', 'RightTop'] if depth == 12 else []
+        subprocess.run(['magick', '-limit', 'thread', '2', folder / 'camera.png',
+                        '-depth', str(depth), '-quality', '85', *rotate, source], check=True)
+        data = source.read_bytes()
+        # Check the actual HEVC configuration (bitDepthLumaMinus8), not the extension.
+        assert 8 + (data[data.index(b'hvcC') + 21] & 7) == depth
+        if rotate:
+            assert b'irot' in data
+        sources.append(source)
     damaged = folder / 'broken.heic'
-    damaged.write_bytes(source.read_bytes()[:56])
-    lines, note = run(folder, root, [source, damaged])
-    print('HEIC', lines, note)
-    assert len(lines) == 2 and lines[1] == 'error format', lines
-    fields = lines[0].split()
-    assert len(fields) == 8, lines
-    for offset, size in [(0, (800, 600)), (4, (512, 384))]:
-        path = root / fields[offset]
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == path.stem
-        with Image.open(path) as picture:
-            assert picture.size == size and picture.format == 'JPEG' and not picture.getexif()
-            assert picture.getpixel((20, 20))[0] > 200 and picture.getpixel((300, 200))[2] > 200
-    assert len(list(root.iterdir())) == 2
+    damaged.write_bytes(sources[-1].read_bytes()[:56])
+    lines, note = run(folder, root, [*sources, damaged])
+    print('HEIC 8/10/12', note)
+    assert len(lines) == 4 and lines[-1] == 'error format', lines
+    written = set()
+    for index, line in enumerate(lines[:3]):
+        fields = line.split()
+        assert len(fields) == 8, lines
+        for offset, size in [(0, (800, 600)), (4, (512, 384))]:
+            path = root / fields[offset]
+            written.add(path)
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == path.stem
+            with Image.open(path) as picture:
+                expected = size[::-1] if index == 2 else size
+                assert picture.size == expected, (picture.size, expected)
+                assert picture.format == 'JPEG' and not picture.getexif()
+                x = expected[0] - 21 if index == 2 else 20
+                assert picture.getpixel((x, 20))[0] > 200 and picture.getpixel((300, 200))[2] > 200
+    assert set(root.iterdir()) == written
 
 
 parser = argparse.ArgumentParser(description=__doc__)

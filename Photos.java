@@ -134,6 +134,8 @@ final class Photos {
         try {
             copy(uri, source);
             image = decode(source.getPath());
+            if (progress.cancelled())
+                throw new IOException("Cancelled");
             item.put("photo", store(image, image.getWidth(), image.getHeight()));
             image = reduced(image, preview);
             float scale = Math.min(
@@ -182,14 +184,20 @@ final class Photos {
         return image;
     }
 
+    private static native Bitmap decodeHeif(String path) throws Failure;
+
+    // Called by the native decoder only after validating the decoded plane.
+    private static Bitmap bitmap(int width, int height) {
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+    }
+
     private Bitmap decode(String path) throws Failure, IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(path, options);
         int width = options.outWidth, height = options.outHeight;
-        if (width <= 0 || height <= 0)
-            throw new Failure("format");
-        if ((long) width * height > SOURCE_PIXELS)
+        boolean known = width > 0 && height > 0;
+        if (known && (long) width * height > SOURCE_PIXELS)
             throw new Failure("size");
         String type = options.outMimeType == null ? "" : options.outMimeType;
         options.inJustDecodeBounds = false;
@@ -197,9 +205,15 @@ final class Photos {
         // A 50 megapixel photo is read at half or a quarter of its size.
         while (Math.max(width, height) / (options.inSampleSize * 2) >= edge)
             options.inSampleSize *= 2;
-        Bitmap image = BitmapFactory.decodeFile(path, options);
-        if (image == null)
-            throw new Failure("format");
+        Bitmap image = known ? BitmapFactory.decodeFile(path, options) : null;
+        if (image == null) {
+            if (progress.cancelled())
+                throw new IOException("Cancelled");
+            image = decodeHeif(path);
+            if (Math.max(image.getWidth(), image.getHeight()) <= edge)
+                return image;
+            type = "image/heif";
+        }
         // The decoder has already turned HEIC and AVIF pictures.
         int orientation = type.equals("image/jpeg") || type.equals("image/webp")
             ? orientation(path)

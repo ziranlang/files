@@ -34,6 +34,8 @@
       "android.c",
       "gtk.c",
       "photos-gtk.c",
+      "photos-heif.h",
+      "photos-android.c",
       "photos-gtk.h",
       "protocol.c",
       "protocol.h",

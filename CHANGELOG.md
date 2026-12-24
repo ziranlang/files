@@ -2,8 +2,7 @@
 
 ## [Unreleased]
 
-- Photos: HEIC pictures are decoded on Android and, when the system HEIF
-  library is installed, on Linux; systems without it keep the `format` error.
+- Import 8-, 10- and 12-bit HEIC photos offline on Android and on Linux with libheif.
 - `fileLibrary` in a browser: each namespace keeps its files in private browser
   storage, a finished write, import or removal is stored before it reports
   success, and blocked or full browser storage fails the operation.

@@ -87,15 +87,21 @@ when the system cannot read it (for example HEIC without a system HEIF
 decoder), `size` above 128 MiB or 256 megapixels, or `io`. Cancelling removes
 the copies that were not there before, except in the memory of a browser.
 
-Android 13 and newer show the system's photo picker, older versions their
-document picker; neither needs a permission. Linux uses GdkPixbuf and the
-system HEIF library when it is installed, browsers their own decoders. Decoding
-never runs on the program's thread. Large JPEGs are
-read at a reduced size: a 50 megapixel photo took 89 MB on an Android emulator.
+Android 13 and newer show the system photo picker. Older versions show the
+system document picker. Neither needs a storage permission. Android first uses
+its own decoder, which can subsample large JPEGs. When Android cannot read an
+HEIC photo, the files provider can decode 8-, 10- and 12-bit HEIC offline.
+This software path limits pictures to 16 megapixels and reports `size` when
+libheif reaches its resource limits. Linux uses GdkPixbuf and the installed
+HEIF library when available. Both hosts share the primary image selection,
+transformations and pixel checks in `photos-heif.h`. Browsers use their own
+decoders. Decoding runs off the program's thread.
 Windows answers `unsupported`. `photosKept()` says whether pictures can be chosen
 and kept in a `fileLibrary`: on Linux and Android, not on Windows or in a browser.
 `python3 modules/files/tests/photos.py` checks
-Linux, and with `--web` or `--android SERIAL` the others.
+Linux, and with `--web` or `--android SERIAL` the others. Add `--heic` on
+Linux or Android for generated HEIC pictures, rotation and a damaged file.
+The test needs ImageMagick with HEIC support and, for Android, the SDK and NDK.
 
 One operation is active per runtime. IDs increase and are never reused during
 that runtime. Poll consumes a terminal result once. `cancel(id)` consumes the
