@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 /* HEIC pictures, such as iPhone photos, come from the system HEIF library.
- * Without that library, or without it at run time, they keep the format error. */
+ * Builds without the library can still use GdkPixbuf's installed loaders. */
 #if defined(__has_include)
 #if __has_include(<libheif/heif.h>)
 #define FILES_HEIF 1
@@ -70,7 +70,6 @@ static void sized(GdkPixbufLoader *loader, int width, int height, void *data) {
   gdk_pixbuf_loader_set_size(loader, width, height);
 }
 
-
 #if defined(FILES_HEIF)
 
 /* The functions are looked up by name: the library is a run time choice. */
@@ -83,7 +82,7 @@ struct FilesHeif {
   __typeof__(heif_decode_image) *decode;
   __typeof__(heif_image_get_width) *image_width;
   __typeof__(heif_image_get_height) *image_height;
-  __typeof__(heif_image_get_plane_readonly2) *plane;
+  __typeof__(heif_image_get_plane_readonly) *plane;
   __typeof__(heif_image_release) *release_image;
   __typeof__(heif_image_handle_release) *release_handle;
   __typeof__(heif_context_free) *free_context;
@@ -98,9 +97,8 @@ struct FilesHeif {
 /* Loads the one function table once; an absent library keeps the format error. */
 static const struct FilesHeif *heif_library(void) {
   static struct FilesHeif heif;
-  static int loaded;
-  if (!loaded) {
-    loaded = 1;
+  static gsize loaded;
+  if (g_once_init_enter(&loaded)) {
     void *library = dlopen("libheif.so.1", RTLD_LAZY | RTLD_LOCAL);
     if (!library) {
       library = dlopen("libheif.so", RTLD_LAZY | RTLD_LOCAL);
@@ -116,14 +114,18 @@ static const struct FilesHeif *heif_library(void) {
       FILES_SYMBOL(decode, "heif_decode_image");
       FILES_SYMBOL(image_width, "heif_image_get_width");
       FILES_SYMBOL(image_height, "heif_image_get_height");
-      FILES_SYMBOL(plane, "heif_image_get_plane_readonly2");
+      FILES_SYMBOL(plane, "heif_image_get_plane_readonly");
       FILES_SYMBOL(release_image, "heif_image_release");
       FILES_SYMBOL(release_handle, "heif_image_handle_release");
       FILES_SYMBOL(free_context, "heif_context_free");
     }
     if (!complete) {
       memset(&heif, 0, sizeof heif);
+      if (library) {
+        dlclose(library);
+      }
     }
+    g_once_init_leave(&loaded, 1);
   }
   return &heif;
 }
@@ -134,9 +136,9 @@ static const struct FilesHeif *heif_library(void) {
 static GdkPixbuf *heif_picture(const struct FilesHeif *heif, const guchar *bytes,
                                gsize total, const char **error) {
   GdkPixbuf *image = NULL;
-  heif_context *context = heif->alloc();
-  heif_image_handle *handle = NULL;
-  heif_image *picture = NULL;
+  struct heif_context *context = heif->alloc();
+  struct heif_image_handle *handle = NULL;
+  struct heif_image *picture = NULL;
   int failed = !context;
   if (!failed) {
     failed = heif->read(context, bytes, total, NULL).code != 0;
@@ -165,16 +167,17 @@ static GdkPixbuf *heif_picture(const struct FilesHeif *heif, const guchar *bytes
   if (picture && !*error) {
     int width = heif->image_width(picture, heif_channel_interleaved);
     int height = heif->image_height(picture, heif_channel_interleaved);
-    size_t stride = 0;
+    int stride = 0;
     const uint8_t *plane = heif->plane(picture, heif_channel_interleaved, &stride);
-    if (width > 0 && height > 0 && plane) {
+    if (width > 0 && height > 0 && plane && (gint64)width * 4 <= stride &&
+        (gint64)width * height <= SOURCE_PIXELS) {
       image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, width, height);
     }
     if (image) {
       for (int row = 0; row < height; row++) {
         memcpy(gdk_pixbuf_get_pixels(image) +
                    (gsize)row * gdk_pixbuf_get_rowstride(image),
-               plane + (gsize)row * stride, (gsize)width * 4);
+               plane + (gsize)row * (gsize)stride, (gsize)width * 4);
       }
     } else if (!*error) {
       *error = plane ? "size" : "format";
@@ -192,8 +195,6 @@ static GdkPixbuf *heif_picture(const struct FilesHeif *heif, const guchar *bytes
   return image;
 }
 
-#endif
-
 /* The container brands of HEIF pictures; AVIF and AVC pictures keep their path. */
 static int heif_sniff(const guchar *bytes, gsize length) {
   static const char brands[][5] = {"heic", "heix", "hevc", "hevx", "heim",
@@ -202,8 +203,16 @@ static int heif_sniff(const guchar *bytes, gsize length) {
   if (length < 12 || memcmp(bytes + 4, "ftyp", 4) != 0) {
     return 0;
   }
-  gsize stop = length < 64 ? length : 64;
+  if (!memcmp(bytes + 8, "avif", 4) || !memcmp(bytes + 8, "avis", 4)) {
+    return 0;
+  }
+  guint32 box_size;
+  memcpy(&box_size, bytes, sizeof box_size);
+  gsize stop = MIN(length, MIN(64u, GUINT32_FROM_BE(box_size)));
   for (gsize at = 8; at + 4 <= stop; at += 4) {
+    if (at == 12) { /* Minor version. */
+      continue;
+    }
     for (gsize brand = 0; brand < G_N_ELEMENTS(brands); brand++) {
       if (!memcmp(bytes + at, brands[brand], 4)) {
         return 1;
@@ -212,6 +221,8 @@ static int heif_sniff(const guchar *bytes, gsize length) {
   }
   return 0;
 }
+
+#endif
 
 /* The ordinary picture formats go through GdkPixbuf's own loaders. */
 static GdkPixbuf *pixbuf(GFileInputStream *stream, guchar *chunk, gsize count,
@@ -278,47 +289,27 @@ static GdkPixbuf *decode(GFile *source, int edge, const char **error,
     *error = "format";
   }
   GdkPixbuf *image = NULL;
-  if (!*error && heif_sniff(buffer, (gsize)count)) {
 #if defined(FILES_HEIF)
-    const struct FilesHeif *heif = heif_library();
-    if (heif->read) {
-      guchar *whole = g_malloc((gsize)count);
-      memcpy(whole, buffer, (gsize)count);
-      gsize total = (gsize)count;
-      while (!*error) {
-        count =
-            g_input_stream_read(G_INPUT_STREAM(stream), buffer, sizeof buffer, cancel,
-                                NULL);
-        if (count < 0) {
-          *error = "io";
-        } else if (count > 0) {
-          total += (gsize)count;
-          if (total > SOURCE_BYTES) {
-            *error = "size";
-          } else {
-            guchar *grown = realloc(whole, total);
-            if (grown) {
-              whole = grown;
-              memcpy(whole + total - (gsize)count, buffer, (gsize)count);
-            } else {
-              *error = "size";
-            }
-          }
-        } else {
-          break;
-        }
+  if (!*error && heif_sniff(buffer, (gsize)count) && heif_library()->read) {
+    GByteArray *whole = g_byte_array_new();
+    while (count > 0) {
+      if ((gsize)count > SOURCE_BYTES - whole->len) {
+        *error = "size";
+        break;
       }
-      if (!*error) {
-        image = heif_picture(heif, whole, total, error);
-      }
-      g_free(whole);
-    } else {
-      *error = "format";
+      g_byte_array_append(whole, buffer, (guint)count);
+      count = g_input_stream_read(G_INPUT_STREAM(stream), buffer, sizeof buffer,
+                                  cancel, NULL);
     }
-#else
-    *error = "format";
+    if (count < 0) {
+      *error = "io";
+    } else if (!*error) {
+      image = heif_picture(heif_library(), whole->data, whole->len, error);
+    }
+    g_byte_array_unref(whole);
+  } else
 #endif
-  } else if (!*error) {
+  if (!*error) {
     image = pixbuf(stream, buffer, (gsize)count, edge, error, cancel);
   }
   g_object_unref(stream);
