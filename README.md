@@ -83,13 +83,14 @@ most `edge` and `preview` pixels long, have a white background and carry no
 location or other metadata.
 The chosen files stay as they are. `poll` reports how many pictures are ready
 and then, in the order chosen, the two files of each or its own error: `format`
-when the system cannot read it (HEIC on some systems), `size` above 128 MiB or
-256 megapixels, or `io`. Cancelling removes the copies that were not there before,
-except in the memory of a browser.
+when the system cannot read it (for example HEIC without a system HEIF
+decoder), `size` above 128 MiB or 256 megapixels, or `io`. Cancelling removes
+the copies that were not there before, except in the memory of a browser.
 
 Android 13 and newer show the system's photo picker, older versions their
-document picker; neither needs a permission. Linux uses GdkPixbuf, browsers
-their own decoders. Decoding never runs on the program's thread. Large JPEGs are
+document picker; neither needs a permission. Linux uses GdkPixbuf and the
+system HEIF library when it is installed, browsers their own decoders. Decoding
+never runs on the program's thread. Large JPEGs are
 read at a reduced size: a 50 megapixel photo took 89 MB on an Android emulator.
 Windows answers `unsupported`. `photosKept()` says whether pictures can be chosen
 and kept in a `fileLibrary`: on Linux and Android, not on Windows or in a browser.
