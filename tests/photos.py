@@ -43,8 +43,9 @@ def android(serial, folder, root, sources):
                    check=True, stderr=subprocess.DEVNULL)
     subprocess.run([tools / 'd8', '--min-api', '21', '--lib', platform, '--output', folder,
                     *classes.rglob('*.class')], check=True)
-    adb, there = ['adb', '-s', serial], '/data/local/tmp/ziran-photos'
-    subprocess.run([*adb, 'shell', f'rm -rf {there}; mkdir -p {there}/root'], check=True)
+    adb = ['adb', '-s', serial]
+    there = '/data/local/tmp/' + folder.name
+    subprocess.run([*adb, 'shell', f'mkdir {there} && mkdir {there}/root'], check=True)
     try:
         subprocess.run([*adb, 'push', folder / 'classes.dex',
                         *(path for path in sources if path.exists()), there],
@@ -137,15 +138,44 @@ def check(lines, root, cut):
     assert min(Image.open(root / size[1][0]).getpixel((250, 100))) > 250
 
 
+def check_heic(folder, root, run):
+    # RGB, eight bits and a red corner to catch rotation or channel errors.
+    source = folder / 'camera.heic'
+    corner(Image.new('RGB', (800, 600), (0, 0, 255))).save(folder / 'camera.png')
+    subprocess.run(['magick', '-limit', 'thread', '2', folder / 'camera.png',
+                    '-depth', '8', '-quality', '85', source], check=True)
+    damaged = folder / 'broken.heic'
+    damaged.write_bytes(source.read_bytes()[:56])
+    lines, note = run(folder, root, [source, damaged])
+    print('HEIC', lines, note)
+    assert len(lines) == 2 and lines[1] == 'error format', lines
+    fields = lines[0].split()
+    assert len(fields) == 8, lines
+    for offset, size in [(0, (800, 600)), (4, (512, 384))]:
+        path = root / fields[offset]
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == path.stem
+        with Image.open(path) as picture:
+            assert picture.size == size and picture.format == 'JPEG' and not picture.getexif()
+            assert picture.getpixel((20, 20))[0] > 200 and picture.getpixel((300, 200))[2] > 200
+    assert len(list(root.iterdir())) == 2
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 where = parser.add_mutually_exclusive_group()
 where.add_argument('--android', metavar='SERIAL')
 where.add_argument('--web', action='store_true')
+parser.add_argument('--heic', action='store_true', help='test HEIC with ImageMagick and a truncated file')
 options = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix='ziran-photos-') as directory:
     work = Path(directory)
     output = work / 'root'
     output.mkdir()
+    if options.heic:
+        if options.web:
+            parser.error('--heic tests native photo providers only')
+        from functools import partial
+        check_heic(work, output, partial(android, options.android) if options.android else linux)
+        raise SystemExit(0)
     pictures = samples(work)
     if options.web:
         result, note = web(output, pictures)
