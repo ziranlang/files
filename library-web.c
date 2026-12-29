@@ -6,6 +6,7 @@
 
 EM_JS_DEPS(zx_files_library_dependencies, "$UTF8ToString");
 
+#ifdef ZIRAN_WEB_HOST_SUSPENSION
 /* Mount one private IDBFS filesystem at PATH and load the files stored for
  * this origin. The root node ships as world accessible, while every other
  * library directory stays private, so narrow it before the first use. */
@@ -41,6 +42,21 @@ EM_ASYNC_JS(int, files_web_library_commit, (), {
 EM_JS(void, files_web_library_commit_soon, (), { FS.syncfs(false, () => {}); });
 
 /* clang-format on */
+#else
+/* A web build made with ZIRAN_WEB_WAITS=0 cannot wait for the browser database,
+ * so no library opens in it. */
+int files_web_library_mount(const char *path) {
+  (void)path;
+  return 0;
+}
+
+int files_web_library_commit(void) {
+  return 0;
+}
+
+void files_web_library_commit_soon(void) {
+}
+#endif
 #else
 
 typedef int zx_files_library_needs_the_web_target;
